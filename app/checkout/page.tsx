@@ -215,7 +215,7 @@ export default function CheckoutPage() {
                   <div>
                     <Label className="text-xs font-light text-slate-600">Full Name *</Label>
                     <Input
-                      placeholder="John Doe"
+                      placeholder="Enter your full name"
                       value={form.fullName}
                       onChange={(e) => setForm({ ...form, fullName: e.target.value })}
                       className="font-light mt-1"
@@ -226,7 +226,7 @@ export default function CheckoutPage() {
                     <Label className="text-xs font-light text-slate-600">Email Address *</Label>
                     <Input
                       type="email"
-                      placeholder="john@example.com"
+                      placeholder="Enter your email address"
                       value={form.email}
                       onChange={(e) => setForm({ ...form, email: e.target.value })}
                       className="font-light mt-1"
@@ -238,7 +238,7 @@ export default function CheckoutPage() {
                 <div>
                   <Label className="text-xs font-light text-slate-600">Phone Number *</Label>
                   <Input
-                    placeholder="+91 9876543210"
+                    placeholder="Enter your phone number"
                     value={form.phone}
                     onChange={(e) => setForm({ ...form, phone: e.target.value })}
                     className="font-light mt-1"

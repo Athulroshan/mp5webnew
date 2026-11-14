@@ -20,7 +20,10 @@ import {
   Bold,
   AlertTriangle,
   ShoppingCart,
+  ShieldCheck,
 } from 'lucide-react';
+import CustomStudioEnquiryModal from './CustomStudioEnquiryModal';
+import { useCaptureDeterrent } from '@/hooks/useCaptureDeterrent';
 import { STUDIO } from './studioData';
 import './CustomStudio2D.css';
 
@@ -162,6 +165,37 @@ const CustomStudio2D = forwardRef<CustomStudio2DRef, CustomStudio2DProps>(
     // Roll-up color dropdown state
     const [isColorDropdownOpen, setIsColorDropdownOpen] = useState(false);
     const [isDownloading, setIsDownloading] = useState(false);
+    const [isEnquiryModalOpen, setIsEnquiryModalOpen] = useState(false);
+
+    // Design protection: Prevent unauthorized shortcut copying within the studio (Ctrl+S, Ctrl+U, Ctrl+P)
+    useEffect(() => {
+      const handleStudioKeyDownProtection = (e: KeyboardEvent) => {
+        const target = e.target as HTMLElement | null;
+        const isFormField =
+          target instanceof HTMLInputElement ||
+          target instanceof HTMLTextAreaElement ||
+          target?.isContentEditable;
+
+        if (isFormField) return; // Never block standard form navigation/typing
+
+        if (e.ctrlKey || e.metaKey) {
+          const k = e.key.toLowerCase();
+          if (k === 's' || k === 'u' || k === 'p') {
+            e.preventDefault();
+            e.stopPropagation();
+          }
+        }
+      };
+
+      window.addEventListener('keydown', handleStudioKeyDownProtection, { capture: true });
+      return () => {
+        window.removeEventListener('keydown', handleStudioKeyDownProtection, { capture: true });
+      };
+    }, []);
+
+    // Screen-capture & print deterrent hook for live preview container
+    const previewContainerRef = useRef<HTMLDivElement>(null);
+    useCaptureDeterrent(previewContainerRef);
 
     const svgRef = useRef<SVGSVGElement>(null);
     const colorDropdownRef = useRef<HTMLDivElement>(null);
@@ -529,239 +563,303 @@ const CustomStudio2D = forwardRef<CustomStudio2DRef, CustomStudio2DProps>(
       img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(xml);
     };
 
-    // ── High-Resolution 2400×2400 "Download all 4 sides" ────────────────────
-    const downloadAll4Sides = async () => {
-      setIsDownloading(true);
-      try {
-        const canvas = document.createElement('canvas');
-        canvas.width = 2400;
-        canvas.height = 2400;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) return;
+    // ── Watermark & High-Resolution View Rendering Engine ───────────────────
+    const renderViewToImage = async (
+      targetView: View,
+      watermarked: boolean = false
+    ): Promise<HTMLImageElement> => {
+      const vA = D.POS[g][PHOTO[targetView]];
+      const vVb: number[] = D.PVB[targetView];
+      const vReg: string = vA.torso || vA.sl[0];
+      const vItems = items[`${g}:${targetView}`] || [];
 
-        // 1. Background fill: warm cream #FBF3E8
-        ctx.fillStyle = '#FBF3E8';
-        ctx.fillRect(0, 0, 2400, 2400);
+      const maskData = await toData(vA.mask);
+      const shadeData = await toData(vA.shade);
 
-        // 2. Header
-        ctx.fillStyle = '#1F1F1F';
-        ctx.font = 'bold 54px system-ui, -apple-system, sans-serif';
-        ctx.textAlign = 'center';
-        const titleText =
-          g === 'polo'
-            ? 'Polo T-Shirt · 4-Side Custom Specification'
-            : 'Round Neck T-Shirt · 4-Side Custom Specification';
-        ctx.fillText(titleText, 1200, 110);
+      const serializedItems = await Promise.all(
+        vItems.map(async (it) => {
+          if (it.type === 'img' && it.src) {
+            const dataSrc = await toData(it.src);
+            return `<image href="${dataSrc}" x="${it.x - (it.w || 0) / 2}" y="${
+              it.y - (it.h || 0) / 2
+            }" width="${it.w}" height="${it.h}" />`;
+          } else if (it.type === 'text') {
+            const fw = it.bold ? '700' : '400';
+            return `<text x="${it.x}" y="${it.y}" font-size="${it.size}" font-family="${
+              it.font || 'Arial'
+            }" font-weight="${fw}" fill="${it.color}" text-anchor="middle" dominant-baseline="central">${
+              it.text || ''
+            }</text>`;
+          }
+          return '';
+        })
+      );
 
-        ctx.fillStyle = '#7A746E';
-        ctx.font = '30px system-ui, -apple-system, sans-serif';
-        ctx.fillText('MPSS Sourcing Solutions — Tirupur Garment Hub', 1200, 160);
+      let mirroredSvg = '';
+      if (targetView === 'front' || targetView === 'back') {
+        const back = targetView === 'back';
+        for (const side of ['lsleeve', 'rsleeve'] as View[]) {
+          const its = items[`${g}:${side}`] || [];
+          if (!its.length) continue;
+          const idx = (side === 'lsleeve') !== back ? 1 : 0;
+          const [sx0, sy0, sx1, sy1] = D.SRCS[g][side];
+          const d = D.DSTS[g][idx];
+          const hw = sx1 - sx0;
+          const dw = d[2] - d[0];
+          const s = (d[3] - d[1]) / (sy1 - sy0);
 
-        // Render each view as SVG data image
-        const renderViewToImage = async (targetView: View): Promise<HTMLImageElement> => {
-          const vA = D.POS[g][PHOTO[targetView]];
-          const vVb: number[] = D.PVB[targetView];
-          const vReg: string = vA.torso || vA.sl[0];
-          const vItems = items[`${g}:${targetView}`] || [];
-
-          const maskData = await toData(vA.mask);
-          const shadeData = await toData(vA.shade);
-
-          const serializedItems = await Promise.all(
-            vItems.map(async (it) => {
-              if (it.type === 'img' && it.src) {
-                const dataSrc = await toData(it.src);
-                return `<image href="${dataSrc}" x="${it.x - (it.w || 0) / 2}" y="${
-                  it.y - (it.h || 0) / 2
-                }" width="${it.w}" height="${it.h}" />`;
-              } else if (it.type === 'text') {
-                const fw = it.bold ? '700' : '400';
-                return `<text x="${it.x}" y="${it.y}" font-size="${it.size}" font-family="${
-                  it.font || 'Arial'
-                }" font-weight="${fw}" fill="${it.color}" text-anchor="middle" dominant-baseline="central">${
-                  it.text || ''
+          const sideItemsSvg = await Promise.all(
+            its.map(async (i) => {
+              const x = idx
+                ? d[0] + ((i.x - sx0) / hw) * dw
+                : d[2] - ((sx1 - i.x) / hw) * dw;
+              const y = d[1] + (i.y - sy0) * s;
+              let inner = '';
+              if (i.type === 'img' && i.src) {
+                const dataSrc = await toData(i.src);
+                inner = `<image href="${dataSrc}" x="${i.x - (i.w || 0) / 2}" y="${
+                  i.y - (i.h || 0) / 2
+                }" width="${i.w}" height="${i.h}" />`;
+              } else if (i.type === 'text') {
+                const fw = i.bold ? '700' : '400';
+                inner = `<text x="${i.x}" y="${i.y}" font-size="${i.size}" font-family="${
+                  i.font || 'Arial'
+                }" font-weight="${fw}" fill="${i.color}" text-anchor="middle" dominant-baseline="central">${
+                  i.text || ''
                 }</text>`;
               }
-              return '';
+              return `<g transform="translate(${x},${y}) rotate(${
+                idx ? -16 : 16
+              }) scale(${s * 0.62},${s}) translate(${-i.x},${-i.y})">${inner}</g>`;
             })
           );
 
-          let mirroredSvg = '';
-          if (targetView === 'front' || targetView === 'back') {
-            const back = targetView === 'back';
-            for (const side of ['lsleeve', 'rsleeve'] as View[]) {
-              const its = items[`${g}:${side}`] || [];
-              if (!its.length) continue;
-              const idx = (side === 'lsleeve') !== back ? 1 : 0;
-              const [sx0, sy0, sx1, sy1] = D.SRCS[g][side];
-              const d = D.DSTS[g][idx];
-              const hw = sx1 - sx0;
-              const dw = d[2] - d[0];
-              const s = (d[3] - d[1]) / (sy1 - sy0);
-
-              const sideItemsSvg = await Promise.all(
-                its.map(async (i) => {
-                  const x = idx
-                    ? d[0] + ((i.x - sx0) / hw) * dw
-                    : d[2] - ((sx1 - i.x) / hw) * dw;
-                  const y = d[1] + (i.y - sy0) * s;
-                  let inner = '';
-                  if (i.type === 'img' && i.src) {
-                    const dataSrc = await toData(i.src);
-                    inner = `<image href="${dataSrc}" x="${i.x - (i.w || 0) / 2}" y="${
-                      i.y - (i.h || 0) / 2
-                    }" width="${i.w}" height="${i.h}" />`;
-                  } else if (i.type === 'text') {
-                    const fw = i.bold ? '700' : '400';
-                    inner = `<text x="${i.x}" y="${i.y}" font-size="${i.size}" font-family="${
-                      i.font || 'Arial'
-                    }" font-weight="${fw}" fill="${i.color}" text-anchor="middle" dominant-baseline="central">${
-                      i.text || ''
-                    }</text>`;
-                  }
-                  return `<g transform="translate(${x},${y}) rotate(${
-                    idx ? -16 : 16
-                  }) scale(${s * 0.62},${s}) translate(${-i.x},${-i.y})">${inner}</g>`;
-                })
-              );
-
-              mirroredSvg += `
-                <g mask="url(#m-mask-${targetView})">
-                  <clipPath id="cm-${targetView}-${side}">
-                    <polygon points="${vA.sl[idx]}" />
-                  </clipPath>
-                  <g clipPath="url(#cm-${targetView}-${side})">
-                    ${sideItemsSvg.join('\n')}
-                  </g>
-                </g>
-              `;
-            }
-          }
-
-          const svgString = `
-            <svg xmlns="http://www.w3.org/2000/svg" viewBox="${vVb.join(' ')}" width="${
-            vVb[2] * 4
-          }" height="${vVb[3] * 4}">
-              <defs>
-                <mask id="m-mask-${targetView}" maskUnits="userSpaceOnUse" x="0" y="0" width="${
-            vA.w
-          }" height="${vA.h}">
-                  <image href="${maskData}" width="${vA.w}" height="${vA.h}" />
-                </mask>
-                <clipPath id="cp-${targetView}">
-                  <polygon points="${vReg}" />
-                </clipPath>
-              </defs>
-              <g mask="url(#m-mask-${targetView})">
-                <rect width="${vA.w}" height="${vA.h}" fill="${c.body}" />
-                ${vA.sl
-                  .map((pts: string) => `<polygon points="${pts}" fill="${c.sleeves}" />`)
-                  .join('\n')}
-                <polygon points="${vA.collar}" fill="${c.collar}" />
+          mirroredSvg += `
+            <g mask="url(#m-mask-${targetView})">
+              <clipPath id="cm-${targetView}-${side}">
+                <polygon points="${vA.sl[idx]}" />
+              </clipPath>
+              <g clipPath="url(#cm-${targetView}-${side})">
+                ${sideItemsSvg.join('\n')}
               </g>
-              <g mask="url(#m-mask-${targetView})">
-                <g clipPath="url(#cp-${targetView})">
-                  ${serializedItems.join('\n')}
-                </g>
-              </g>
-              ${mirroredSvg}
-              <image href="${shadeData}" mask="url(#m-mask-${targetView})" width="${vA.w}" height="${
-            vA.h
-          }" style="mix-blend-mode: multiply;" />
-            </svg>
+            </g>
           `;
-
-          return new Promise<HTMLImageElement>((resolve, reject) => {
-            const img = new Image();
-            img.onload = () => resolve(img);
-            img.onerror = reject;
-            img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svgString);
-          });
-        };
-
-        // 2×2 Grid tiles
-        const tiles: { view: View; label: string; x: number; y: number; w: number; h: number }[] = [
-          { view: 'front', label: 'Front', x: 80, y: 220, w: 1080, h: 1000 },
-          { view: 'back', label: 'Back', x: 1240, y: 220, w: 1080, h: 1000 },
-          { view: 'lsleeve', label: 'Left sleeve', x: 80, y: 1260, w: 1080, h: 1000 },
-          { view: 'rsleeve', label: 'Right sleeve', x: 1240, y: 1260, w: 1080, h: 1000 },
-        ];
-
-        for (const tile of tiles) {
-          // 1. Tile card
-          ctx.fillStyle = '#FFFDF9';
-          roundRect(ctx, tile.x, tile.y, tile.w, tile.h, 32);
-          ctx.fill();
-          ctx.strokeStyle = '#E6D6BD';
-          ctx.lineWidth = 3;
-          ctx.stroke();
-
-          // 2. Tile label pill
-          ctx.fillStyle = '#F3E6D3';
-          roundRect(ctx, tile.x + 36, tile.y + 36, 210, 52, 26);
-          ctx.fill();
-          ctx.fillStyle = '#C8452A';
-          ctx.font = 'bold 24px system-ui, -apple-system, sans-serif';
-          ctx.textAlign = 'center';
-          ctx.fillText(tile.label, tile.x + 141, tile.y + 72);
-
-          // 3. Render Garment image inside tile
-          const img = await renderViewToImage(tile.view);
-          const padding = 130;
-          const drawW = tile.w - padding * 2;
-          const drawH = tile.h - padding * 2;
-          const aspect = img.width / img.height;
-          let targetW = drawW;
-          let targetH = drawW / aspect;
-          if (targetH > drawH) {
-            targetH = drawH;
-            targetW = drawH * aspect;
-          }
-          const drawX = tile.x + (tile.w - targetW) / 2;
-          const drawY = tile.y + 80 + (tile.h - 80 - targetH) / 2;
-
-          // Soft floor shadow
-          ctx.fillStyle = 'rgba(0,0,0,0.06)';
-          ctx.beginPath();
-          ctx.ellipse(
-            tile.x + tile.w / 2,
-            drawY + targetH - 12,
-            targetW * 0.35,
-            18,
-            0,
-            0,
-            Math.PI * 2
-          );
-          ctx.fill();
-
-          ctx.drawImage(img, drawX, drawY, targetW, targetH);
         }
-
-        // Footer line
-        ctx.fillStyle = '#4A4540';
-        ctx.font = '26px system-ui, -apple-system, sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillText(
-          'Preview is indicative; final print may vary slightly.',
-          1200,
-          2340
-        );
-
-        // Trigger download
-        canvas.toBlob((blob) => {
-          if (!blob) return;
-          const a = document.createElement('a');
-          a.href = URL.createObjectURL(blob);
-          a.download = 'custom-tshirt-all-sides.png';
-          document.body.appendChild(a);
-          a.click();
-          document.body.removeChild(a);
-          setIsDownloading(false);
-        }, 'image/png');
-      } catch (err) {
-        console.error('Error generating 4-sided export:', err);
-        setIsDownloading(false);
       }
+
+      // Design Protection: Embedded diagonal repeating watermark (MPS GARMENTS)
+      const watermarkPattern = watermarked
+        ? `
+          <pattern id="wm-${targetView}" width="220" height="130" patternUnits="userSpaceOnUse" patternTransform="rotate(-25)">
+            <text x="111" y="66" text-anchor="middle" font-size="18" font-weight="900" font-family="system-ui, Arial, sans-serif" fill="#FFFFFF" fill-opacity="0.32" letter-spacing="3">MPS GARMENTS</text>
+            <text x="110" y="65" text-anchor="middle" font-size="18" font-weight="900" font-family="system-ui, Arial, sans-serif" fill="#2E2822" fill-opacity="0.4" letter-spacing="3">MPS GARMENTS</text>
+          </pattern>
+        `
+        : '';
+
+      const watermarkLayer = watermarked
+        ? `
+          <g mask="url(#m-mask-${targetView})" pointer-events="none">
+            <rect width="${vA.w}" height="${vA.h}" fill="url(#wm-${targetView})" />
+          </g>
+        `
+        : '';
+
+      const svgString = `
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="${vVb.join(' ')}" width="${
+        vVb[2] * 4
+      }" height="${vVb[3] * 4}">
+          <defs>
+            <mask id="m-mask-${targetView}" maskUnits="userSpaceOnUse" x="0" y="0" width="${
+        vA.w
+      }" height="${vA.h}">
+              <image href="${maskData}" width="${vA.w}" height="${vA.h}" />
+            </mask>
+            <clipPath id="cp-${targetView}">
+              <polygon points="${vReg}" />
+            </clipPath>
+            ${watermarkPattern}
+          </defs>
+          <g mask="url(#m-mask-${targetView})">
+            <rect width="${vA.w}" height="${vA.h}" fill="${c.body}" />
+            ${vA.sl
+              .map((pts: string) => `<polygon points="${pts}" fill="${c.sleeves}" />`)
+              .join('\n')}
+            <polygon points="${vA.collar}" fill="${c.collar}" />
+          </g>
+          <g mask="url(#m-mask-${targetView})">
+            <g clipPath="url(#cp-${targetView})">
+              ${serializedItems.join('\n')}
+            </g>
+          </g>
+          ${mirroredSvg}
+          <image href="${shadeData}" mask="url(#m-mask-${targetView})" width="${vA.w}" height="${
+        vA.h
+      }" style="mix-blend-mode: multiply;" />
+          ${watermarkLayer}
+        </svg>
+      `;
+
+      return new Promise<HTMLImageElement>((resolve, reject) => {
+        const img = new Image();
+        img.onload = () => resolve(img);
+        img.onerror = reject;
+        img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svgString);
+      });
+    };
+
+    // Render single view to high-res data URL
+    const renderSingleViewDataUrl = async (
+      targetView: View,
+      watermarked: boolean = false
+    ): Promise<string> => {
+      const img = await renderViewToImage(targetView, watermarked);
+      const canvas = document.createElement('canvas');
+      canvas.width = 1600;
+      canvas.height = 1600;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return '';
+
+      ctx.fillStyle = '#FFFDF9';
+      ctx.fillRect(0, 0, 1600, 1600);
+
+      // Floor shadow
+      ctx.fillStyle = 'rgba(0,0,0,0.06)';
+      ctx.beginPath();
+      ctx.ellipse(800, 1420, 480, 24, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      const padding = 120;
+      const drawW = 1600 - padding * 2;
+      const drawH = 1600 - padding * 2;
+      const aspect = img.width / img.height;
+      let targetW = drawW;
+      let targetH = drawW / aspect;
+      if (targetH > drawH) {
+        targetH = drawH;
+        targetW = drawH * aspect;
+      }
+      const drawX = (1600 - targetW) / 2;
+      const drawY = (1600 - targetH) / 2;
+
+      ctx.drawImage(img, drawX, drawY, targetW, targetH);
+      return canvas.toDataURL('image/png');
+    };
+
+    // ── High-Resolution 2400×2400 Composite 4-Side Data URL Generator ────────
+    const renderComposite4SidesDataUrl = async (
+      watermarked: boolean = false
+    ): Promise<string> => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 2400;
+      canvas.height = 2400;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return '';
+
+      // 1. Background fill: warm cream #FBF3E8
+      ctx.fillStyle = '#FBF3E8';
+      ctx.fillRect(0, 0, 2400, 2400);
+
+      // 2. Header
+      ctx.fillStyle = '#1F1F1F';
+      ctx.font = 'bold 54px system-ui, -apple-system, sans-serif';
+      ctx.textAlign = 'center';
+      const titleText =
+        g === 'polo'
+          ? 'Polo T-Shirt · 4-Side Custom Specification'
+          : 'Round Neck T-Shirt · 4-Side Custom Specification';
+      ctx.fillText(titleText, 1200, 110);
+
+      ctx.fillStyle = '#7A746E';
+      ctx.font = '30px system-ui, -apple-system, sans-serif';
+      ctx.fillText('MPSS Sourcing Solutions — Tirupur Garment Hub', 1200, 160);
+
+      // 2×2 Grid tiles
+      const tiles: { view: View; label: string; x: number; y: number; w: number; h: number }[] = [
+        { view: 'front', label: 'Front', x: 80, y: 220, w: 1080, h: 1000 },
+        { view: 'back', label: 'Back', x: 1240, y: 220, w: 1080, h: 1000 },
+        { view: 'lsleeve', label: 'Left sleeve', x: 80, y: 1260, w: 1080, h: 1000 },
+        { view: 'rsleeve', label: 'Right sleeve', x: 1240, y: 1260, w: 1080, h: 1000 },
+      ];
+
+      for (const tile of tiles) {
+        // Tile card
+        ctx.fillStyle = '#FFFDF9';
+        roundRect(ctx, tile.x, tile.y, tile.w, tile.h, 32);
+        ctx.fill();
+        ctx.strokeStyle = '#E6D6BD';
+        ctx.lineWidth = 3;
+        ctx.stroke();
+
+        // Tile label pill
+        ctx.fillStyle = '#F3E6D3';
+        roundRect(ctx, tile.x + 36, tile.y + 36, 210, 52, 26);
+        ctx.fill();
+        ctx.fillStyle = '#C8452A';
+        ctx.font = 'bold 24px system-ui, -apple-system, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(tile.label, tile.x + 141, tile.y + 72);
+
+        // Render Garment image inside tile
+        const img = await renderViewToImage(tile.view, watermarked);
+        const padding = 130;
+        const drawW = tile.w - padding * 2;
+        const drawH = tile.h - padding * 2;
+        const aspect = img.width / img.height;
+        let targetW = drawW;
+        let targetH = drawW / aspect;
+        if (targetH > drawH) {
+          targetH = drawH;
+          targetW = drawH * aspect;
+        }
+        const drawX = tile.x + (tile.w - targetW) / 2;
+        const drawY = tile.y + 80 + (tile.h - 80 - targetH) / 2;
+
+        // Soft floor shadow
+        ctx.fillStyle = 'rgba(0,0,0,0.06)';
+        ctx.beginPath();
+        ctx.ellipse(
+          tile.x + tile.w / 2,
+          drawY + targetH - 12,
+          targetW * 0.35,
+          18,
+          0,
+          0,
+          Math.PI * 2
+        );
+        ctx.fill();
+
+        ctx.drawImage(img, drawX, drawY, targetW, targetH);
+      }
+
+      // Footer line
+      ctx.fillStyle = '#4A4540';
+      ctx.font = '26px system-ui, -apple-system, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(
+        'Preview is indicative; final print may vary slightly.',
+        1200,
+        2340
+      );
+
+      return canvas.toDataURL('image/png');
+    };
+
+    // ── Render 4 Clean High-Resolution Views for Watermarking & Enquiry ────
+    const handleRenderRawSides = async () => {
+      const [front, back, left, right] = await Promise.all([
+        renderSingleViewDataUrl('front', false),
+        renderSingleViewDataUrl('back', false),
+        renderSingleViewDataUrl('lsleeve', false),
+        renderSingleViewDataUrl('rsleeve', false),
+      ]);
+      return { front, back, left, right };
+    };
+
+    // ── Open Enquiry Form Modal on Download Click ───────────────────────────
+    const downloadAll4Sides = async () => {
+      // Require customer enquiry form submission before receiving final downloads
+      setIsEnquiryModalOpen(true);
     };
 
     useImperativeHandle(
@@ -1158,10 +1256,16 @@ const CustomStudio2D = forwardRef<CustomStudio2DRef, CustomStudio2DProps>(
           {/* ── Centre & Right Preview Section ─────────────────────────────── */}
           <div className="flex-1 w-full flex flex-col items-center order-1 lg:order-2">
             {/* Garment Preview Card */}
-            <div className="w-full bg-[#FFFDF9] border border-[#E6D6BD] rounded-[24px] p-4 sm:p-8 shadow-sm relative flex flex-col items-center justify-center min-h-[460px] sm:min-h-[520px] overflow-hidden">
+            <div
+              ref={previewContainerRef}
+              className="studio-preview w-full bg-[#FFFDF9] border border-[#E6D6BD] rounded-[24px] p-4 sm:p-8 shadow-sm relative flex flex-col items-center justify-center min-h-[460px] sm:min-h-[520px] overflow-hidden select-none"
+              style={{ WebkitUserSelect: 'none', userSelect: 'none', WebkitTouchCallout: 'none' }}
+            >
               {/* Top Left View Chip */}
-              <div className="absolute top-4 left-4 z-10 px-3.5 py-1 rounded-full bg-white/90 backdrop-blur-xs border border-[#E6D6BD] text-xs font-bold text-[#1F1F1F] shadow-2xs">
-                {VIEWS.find(([k]) => k === view)?.[1] || 'Front'}
+              <div className="absolute top-4 left-4 z-10 flex items-center gap-2">
+                <div className="px-3.5 py-1 rounded-full bg-white/90 backdrop-blur-xs border border-[#E6D6BD] text-xs font-bold text-[#1F1F1F] shadow-2xs">
+                  {VIEWS.find(([k]) => k === view)?.[1] || 'Front'}
+                </div>
               </div>
 
               {/* Large Soft Darker-Cream Blob Behind Preview */}
@@ -1246,7 +1350,11 @@ const CustomStudio2D = forwardRef<CustomStudio2DRef, CustomStudio2DProps>(
             </div>
 
             {/* ── Below Preview: Four View Thumbnails ─────────────────────── */}
-            <div className="flex items-center justify-center gap-3 sm:gap-4 mt-6">
+            <div
+              onContextMenu={(e) => e.preventDefault()}
+              onDragStart={(e) => e.preventDefault()}
+              className="flex items-center justify-center gap-3 sm:gap-4 mt-6 select-none"
+            >
               {VIEWS.map(([vKey, label]) => {
                 const thumbA = D.POS[g][PHOTO[vKey]];
                 const thumbVb: number[] = D.PVB[vKey];
@@ -1348,12 +1456,10 @@ const CustomStudio2D = forwardRef<CustomStudio2DRef, CustomStudio2DProps>(
                 className="h-11 px-8 rounded-full bg-[#FBF3E8] border border-[#D9C7AC] hover:border-[#C8452A] hover:bg-[#F3E6D3] text-[#1F1F1F] font-bold text-xs shadow-2xs transition-all hover:-translate-y-0.5 inline-flex items-center gap-2 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
               >
                 <Download className="w-4 h-4 text-[#C8452A]" />
-                <span>
-                  {isDownloading ? 'Generating 4-Side PNG...' : 'Download all 4 sides'}
-                </span>
+                <span>Download all 4 sides</span>
               </button>
               <p className="text-xs text-[#7A746E] text-center mt-2 font-normal">
-                One image with front, back and both sleeves, including your colours and logo.
+                Submit an enquiry to receive print-ready high-resolution designs.
               </p>
             </div>
           </div>
@@ -1399,6 +1505,20 @@ const CustomStudio2D = forwardRef<CustomStudio2DRef, CustomStudio2DProps>(
             </button>
           </div>
         </div>
+
+        {/* ── Customer Enquiry & Watermarked Designs Modal ─────────── */}
+        <CustomStudioEnquiryModal
+          isOpen={isEnquiryModalOpen}
+          onClose={() => setIsEnquiryModalOpen(false)}
+          style={g === 'polo' ? 'Polo' : 'Round neck'}
+          colors={c}
+          colorsNames={{
+            body: colorName(c.body),
+            sleeves: colorName(c.sleeves),
+            collar: colorName(c.collar),
+          }}
+          onRenderRawSides={handleRenderRawSides}
+        />
       </div>
     );
   }

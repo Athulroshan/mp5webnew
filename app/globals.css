@@ -285,3 +285,10 @@
   -ms-overflow-style: none;
   scrollbar-width: none;
 }
+
+/* Screen Capture & Print Deterrent */
+@media print {
+  .studio-preview {
+    display: none !important;
+  }
+}

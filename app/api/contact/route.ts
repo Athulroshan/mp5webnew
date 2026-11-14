@@ -68,31 +68,35 @@ export async function POST(request: NextRequest) {
       });
     } catch (dbError) {
       console.warn("Database pooler unreachable, saving to local inquiries backup:", (dbError as any)?.message);
-      const dataDir = path.join(process.cwd(), "data");
-      if (!fs.existsSync(dataDir)) {
-        fs.mkdirSync(dataDir, { recursive: true });
-      }
-      const filePath = path.join(dataDir, "inquiries.json");
-      let existing: any[] = [];
-      if (fs.existsSync(filePath)) {
-        try {
-          existing = JSON.parse(fs.readFileSync(filePath, "utf-8"));
-        } catch {
-          existing = [];
+      try {
+        const dataDir = path.join(process.cwd(), "data");
+        if (!fs.existsSync(dataDir)) {
+          fs.mkdirSync(dataDir, { recursive: true });
         }
+        const filePath = path.join(dataDir, "inquiries.json");
+        let existing: any[] = [];
+        if (fs.existsSync(filePath)) {
+          try {
+            existing = JSON.parse(fs.readFileSync(filePath, "utf-8"));
+          } catch {
+            existing = [];
+          }
+        }
+        savedInquiry = {
+          id: `inq-${Date.now()}`,
+          name,
+          email,
+          phone,
+          message: formattedMessage,
+          service: inquiryType || "Bulk Garment Production",
+          status: "new",
+          createdAt: new Date().toISOString(),
+        };
+        existing.push(savedInquiry);
+        fs.writeFileSync(filePath, JSON.stringify(existing, null, 2), "utf-8");
+      } catch (fsErr) {
+        console.warn("Read-only filesystem: unable to write local inquiry backup:", fsErr);
       }
-      savedInquiry = {
-        id: `inq-${Date.now()}`,
-        name,
-        email,
-        phone,
-        message: formattedMessage,
-        service: inquiryType || "Bulk Garment Production",
-        status: "new",
-        createdAt: new Date().toISOString(),
-      };
-      existing.push(savedInquiry);
-      fs.writeFileSync(filePath, JSON.stringify(existing, null, 2), "utf-8");
     }
 
     return Response.json(

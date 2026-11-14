@@ -13,6 +13,9 @@ export interface StorageResult {
 export interface SaveFileOptions {
   access?: 'public' | 'private';
   contentType?: string;
+  addRandomSuffix?: boolean;
+  allowOverwrite?: boolean;
+  token?: string;
 }
 
 export const ALLOWED_MIME_TYPES = [
@@ -195,14 +198,14 @@ export async function saveFile(
 ): Promise<StorageResult> {
   const cleanPath = pathname.replace(/^\/+/, '');
   const filename = path.basename(cleanPath);
-  const publicToken = getPublicBlobToken();
+  const publicToken = options.token || getPublicBlobToken() || process.env.BLOB_READ_WRITE_TOKEN;
   const publicStoreId = getPublicBlobStoreId();
 
-  // Priority 1: New Public Vercel Blob store ('mp5webnew-public-image')
+  // Priority 1: New Public Vercel Blob store
   if (publicToken || publicStoreId || process.env.VERCEL) {
     try {
       const putOptions: any = {
-        access: 'public',
+        access: options.access || 'public',
         contentType: options.contentType || 'image/jpeg',
       };
       if (publicToken) {
@@ -210,6 +213,12 @@ export async function saveFile(
       }
       if (publicStoreId) {
         putOptions.storeId = publicStoreId;
+      }
+      if (options.addRandomSuffix !== undefined) {
+        putOptions.addRandomSuffix = options.addRandomSuffix;
+      }
+      if (options.allowOverwrite !== undefined) {
+        putOptions.allowOverwrite = options.allowOverwrite;
       }
 
       const blob = await put(cleanPath, buffer, putOptions);
@@ -224,7 +233,7 @@ export async function saveFile(
       };
     } catch (blobErr: any) {
       console.warn('[STORAGE] Public Vercel Blob put failed:', blobErr.message);
-      if (process.env.NODE_ENV === 'production' && !isSupabaseStorageConfigured()) {
+      if ((process.env.VERCEL || process.env.NODE_ENV === 'production') && !isSupabaseStorageConfigured()) {
         throw blobErr;
       }
     }
@@ -263,6 +272,11 @@ export async function saveFile(
     } catch (err: any) {
       console.warn('[STORAGE] Supabase Storage network error:', err.message);
     }
+  }
+
+  // If deployed on Vercel, read-only filesystem prevents local public writing
+  if (process.env.VERCEL) {
+    throw new Error('Storage write failed on Vercel: read-only filesystem and Blob upload was unsuccessful.');
   }
 
   // Priority 3: Local public/ filesystem fallback for development

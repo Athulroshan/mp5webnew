@@ -1,8 +1,10 @@
 import ExcelJS from 'exceljs';
 import fs from 'fs';
 import path from 'path';
+import os from 'os';
 import { AUDIT_SHEET_MAPPING, getPhotoBuffer, getPhotoBufferAsync, walkAndWritePhotoBlocks } from './excel-mapper';
 import { convertExcelToPdf } from './pdf-converter';
+import { saveFile } from './storage';
 
 export interface InspectionMeasurementData {
   measurementPoint: string;
@@ -64,15 +66,19 @@ export interface FullInspectionPayload {
   currentVersion?: number;
 }
 
+export interface GenerateReportResult {
+  filePath: string;
+  url: string;
+  relativeUrl: string;
+  filename: string;
+  pdfPath?: string;
+  relativePdfUrl?: string;
+}
+
 export async function generateInspectionExcelReport(
   payload: FullInspectionPayload
-): Promise<{ filePath: string; relativeUrl: string; filename: string; pdfPath?: string; relativePdfUrl?: string }> {
-  const reportsDir = path.join(process.cwd(), 'public', 'reports');
-  if (!fs.existsSync(reportsDir)) {
-    fs.mkdirSync(reportsDir, { recursive: true });
-  }
-
-  // Master Template MUST NEVER BE MUTATED DIRECTLY - Copy FRESH for every report generation
+): Promise<GenerateReportResult> {
+  // Master Template MUST NEVER BE MUTATED DIRECTLY - Kept in project directory
   const masterTemplatePath = path.join(process.cwd(), 'templates', 'MPSS BLANK REPORT.xlsx');
   if (!fs.existsSync(masterTemplatePath)) {
     throw new Error(`Master template missing at ${masterTemplatePath}`);
@@ -81,14 +87,18 @@ export async function generateInspectionExcelReport(
   const safePO = (payload.poNumber || 'UNKNOWN').replace(/[^a-zA-Z0-9_-]/g, '');
   const vNum = payload.currentVersion || 1;
   const filename = `MPSS_${payload.inspectionNumber}_${safePO}_V${vNum}.xlsx`;
-  const freshCopyFilePath = path.join(reportsDir, filename);
 
-  // Copy ORIGINAL template fresh to target output path
-  fs.copyFileSync(masterTemplatePath, freshCopyFilePath);
+  // Use OS temporary storage (/tmp on Vercel) instead of read-only /public/reports
+  const tempDir = os.tmpdir();
+  const tempFilePath = path.join(tempDir, `mpss_gen_${Date.now()}_${filename}`);
 
-  // Open fresh copy with ExcelJS
-  const workbook = new ExcelJS.Workbook();
-  await workbook.xlsx.readFile(freshCopyFilePath);
+  try {
+    // Copy ORIGINAL template fresh to temporary output path
+    fs.copyFileSync(masterTemplatePath, tempFilePath);
+
+    // Open temporary copy with ExcelJS
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.readFile(tempFilePath);
 
   // -------------------------------------------------------------
   // 1. POPULATE AUDIT SHEET USING CELL MAPPING ENGINE
@@ -242,24 +252,46 @@ export async function generateInspectionExcelReport(
     await walkAndWritePhotoBlocks(workbook, 'Inspection photos', genInspectionPhotos);
   }
 
-  // Save generated Excel workbook
-  await workbook.xlsx.writeFile(freshCopyFilePath);
+  // Save generated Excel workbook into temporary storage
+  await workbook.xlsx.writeFile(tempFilePath);
 
   // -------------------------------------------------------------
   // 5. PIPELINE STEP: RECALCULATE FORMULAS & CONVERT TO PDF FOR PREVIEW
   // -------------------------------------------------------------
   let pdfRes: { pdfPath: string; relativePdfUrl: string } | null = null;
   try {
-    pdfRes = await convertExcelToPdf(freshCopyFilePath);
+    pdfRes = await convertExcelToPdf(tempFilePath);
   } catch (pdfErr) {
     console.warn('[GENERATION PIPELINE] PDF conversion skipped or encountered non-fatal warning:', pdfErr);
   }
 
+  // Read the completed Excel file buffer from temporary storage
+  const excelBuffer = fs.readFileSync(tempFilePath);
+
+  // Upload completed Excel report to Vercel Blob using existing Blob integration
+  const uploadResult = await saveFile(`reports/${filename}`, excelBuffer, {
+    access: 'public',
+    contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    addRandomSuffix: false,
+    allowOverwrite: true,
+  });
+
   return {
-    filePath: freshCopyFilePath,
-    relativeUrl: `/reports/${filename}`,
+    filePath: tempFilePath,
+    url: uploadResult.url,
+    relativeUrl: uploadResult.url,
     filename,
     pdfPath: pdfRes?.pdfPath,
     relativePdfUrl: pdfRes?.relativePdfUrl,
   };
+} finally {
+  // Always clean up the temporary Excel file to prevent persistent local storage dependency
+  if (fs.existsSync(tempFilePath)) {
+    try {
+      fs.unlinkSync(tempFilePath);
+    } catch (cleanupErr) {
+      console.warn('[EXCEL GENERATOR] Could not delete temp Excel file:', cleanupErr);
+    }
+  }
+}
 }

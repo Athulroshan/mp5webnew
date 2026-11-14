@@ -5,7 +5,9 @@ import fs from 'fs';
 
 export async function GET() {
   try {
-    const templatePath = path.join(process.cwd(), 'public', 'templates', 'MPSS BLANK REPORT.xlsx');
+    const templatePath = fs.existsSync(path.join(process.cwd(), 'templates', 'MPSS BLANK REPORT.xlsx'))
+      ? path.join(process.cwd(), 'templates', 'MPSS BLANK REPORT.xlsx')
+      : path.join(process.cwd(), 'public', 'templates', 'MPSS BLANK REPORT.xlsx');
     if (!fs.existsSync(templatePath)) {
       return NextResponse.json({ error: 'Master template file not found' }, { status: 404 });
     }

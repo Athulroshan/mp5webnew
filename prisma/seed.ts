@@ -23,7 +23,7 @@ async function main() {
       email: "admin@mpss.com",
       password: hashedAdminPassword,
       role: "admin",
-      phone: "+91 9876543210",
+      phone: "+91 0000000000",
       emailVerified: true,
     },
   });

@@ -351,7 +351,7 @@ export default function CommonContactForm({
                     <Input
                       id="inquiry-name"
                       name="name"
-                      placeholder="Full name or company representative"
+                      placeholder="Enter your full name"
                       value={formData.name}
                       onChange={handleChange}
                       required
@@ -383,7 +383,7 @@ export default function CommonContactForm({
                       id="inquiry-email"
                       name="email"
                       type="email"
-                      placeholder="name@company.com"
+                      placeholder="Enter your email address"
                       value={formData.email}
                       onChange={handleChange}
                       required
@@ -418,7 +418,7 @@ export default function CommonContactForm({
                       id="inquiry-contact"
                       name="contact"
                       type="tel"
-                      placeholder="+91 00000 00000"
+                      placeholder="Enter your phone number"
                       value={formData.contact}
                       onChange={handleChange}
                       className="rounded-xl border-[#E8DAC8] bg-[#FBF3E8]/50 focus:border-[#C8452A] focus:ring-2 focus:ring-[#C8452A]/20 focus:outline-none text-sm"

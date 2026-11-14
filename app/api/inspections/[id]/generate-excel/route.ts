@@ -78,13 +78,14 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     };
 
     const result = await generateInspectionExcelReport(payload);
+    const reportUrl = result.url || result.relativeUrl;
 
     try {
       await prisma.inspection.update({
         where: { id },
         data: {
           status: inspection.status === 'FINALIZED' ? 'FINALIZED' : 'ready_for_review',
-          excelFilePath: result.relativeUrl,
+          excelFilePath: reportUrl,
         },
       });
 
@@ -100,7 +101,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     } catch {
       await sbUpdateInspection(id, {
         status: inspection.status === 'FINALIZED' ? 'FINALIZED' : 'ready_for_review',
-        excelFilePath: result.relativeUrl,
+        excelFilePath: reportUrl,
       });
     }
 
@@ -108,8 +109,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       success: true,
       inspectionNumber: inspection.inspectionNumber,
       filename: result.filename,
-      downloadUrl: result.relativeUrl,
-      pdfUrl: result.relativePdfUrl || result.relativeUrl.replace('.xlsx', '.pdf'),
+      downloadUrl: reportUrl,
+      pdfUrl: result.relativePdfUrl || reportUrl.replace('.xlsx', '.pdf'),
       version: inspection.currentVersion || 1,
     });
   } catch (error: any) {
