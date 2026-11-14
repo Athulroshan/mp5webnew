@@ -140,6 +140,7 @@ model ContactInquiry {
 model Inspection {
   id                 String   @id @default(cuid())
   inspectionNumber   String   @unique
+  userId             String   @default("")
   poNumber           String   @default("")
   poQuantity         Int      @default(0)
   inspectionQuantity Int      @default(0)

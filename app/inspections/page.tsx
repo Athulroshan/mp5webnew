@@ -41,11 +41,24 @@ export default function InspectionsDashboard() {
   const [newReportNumber, setNewReportNumber] = useState('');
   const [dialogError, setDialogError] = useState('');
 
+  const getAuthHeaders = (): Record<string, string> => {
+    if (typeof window === 'undefined') return {};
+    const token = localStorage.getItem('auth_token');
+    return token ? { Authorization: `Bearer ${token}` } : {};
+  };
+
   const handleOpenStartDialog = async () => {
     setDialogError('');
     setStartDialogOpen(true);
     try {
-      const res = await fetch('/api/inspections/next-number');
+      const res = await fetch('/api/inspections/next-number', {
+        headers: getAuthHeaders(),
+        cache: 'no-store',
+      });
+      if (res.status === 401) {
+        router.push('/login?redirect=/inspections');
+        return;
+      }
       if (res.ok) {
         const data = await res.json();
         if (data.nextNumber) {
@@ -73,7 +86,14 @@ export default function InspectionsDashboard() {
   const fetchInspections = async () => {
     setLoading(true);
     try {
-      const res = await fetch(`/api/inspections?status=${filterStatus}`);
+      const res = await fetch(`/api/inspections?status=${filterStatus}`, {
+        headers: getAuthHeaders(),
+        cache: 'no-store',
+      });
+      if (res.status === 401) {
+        router.push('/login?redirect=/inspections');
+        return;
+      }
       const data = await res.json();
       if (data.inspections) {
         setInspections(data.inspections);
@@ -92,7 +112,20 @@ export default function InspectionsDashboard() {
   const handleDelete = async (id: string) => {
     if (!confirm('Are you sure you want to delete this inspection record?')) return;
     try {
-      await fetch(`/api/inspections/${id}`, { method: 'DELETE' });
+      const res = await fetch(`/api/inspections/${id}`, {
+        method: 'DELETE',
+        headers: getAuthHeaders(),
+        cache: 'no-store',
+      });
+      if (res.status === 401) {
+        router.push('/login?redirect=/inspections');
+        return;
+      }
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        alert(data.error || 'Failed to delete inspection');
+        return;
+      }
       setInspections(inspections.filter((i) => i.id !== id));
     } catch (err) {
       console.error('Error deleting inspection:', err);

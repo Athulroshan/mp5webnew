@@ -41,10 +41,27 @@ export default function InspectionPreviewPage({ params }: { params: Promise<{ id
   const [changeReason, setChangeReason] = useState('');
   const [showHistoryModal, setShowHistoryModal] = useState(false);
 
+  const getAuthHeaders = (): Record<string, string> => {
+    if (typeof window === 'undefined') return {};
+    const token = localStorage.getItem('auth_token');
+    return token ? { Authorization: `Bearer ${token}` } : {};
+  };
+
   const fetchInspection = async () => {
     try {
       setLoading(true);
-      const res = await fetch(`/api/inspections/${id}`);
+      const res = await fetch(`/api/inspections/${id}`, {
+        headers: getAuthHeaders(),
+        cache: 'no-store',
+      });
+      if (res.status === 401) {
+        router.push(`/login?redirect=/inspections/${id}/preview`);
+        return;
+      }
+      if (res.status === 403) {
+        setError('Access Denied: You do not have permission to view this inspection report.');
+        return;
+      }
       const data = await res.json();
       if (data.inspection) {
         setInspection(data.inspection);
@@ -70,7 +87,11 @@ export default function InspectionPreviewPage({ params }: { params: Promise<{ id
     try {
       const res = await fetch(`/api/inspections/${id}/finalize`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...getAuthHeaders(),
+        },
+        cache: 'no-store',
         body: JSON.stringify({ finalizedBy: 'QA Supervisor' }),
       });
       const data = await res.json();
@@ -97,7 +118,11 @@ export default function InspectionPreviewPage({ params }: { params: Promise<{ id
     try {
       const res = await fetch(`/api/inspections/${id}/reopen`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...getAuthHeaders(),
+        },
+        cache: 'no-store',
         body: JSON.stringify({ changeReason, performedByName: 'QA Supervisor' }),
       });
       const data = await res.json();

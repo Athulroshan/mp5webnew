@@ -1,8 +1,22 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { getUserFromRequest } from '@/lib/auth';
 
-export async function GET() {
+export const dynamic = 'force-dynamic';
+
+export async function GET(req: Request) {
   try {
+    const user = await getUserFromRequest(req);
+    if (!user) {
+      return NextResponse.json(
+        { error: 'Authentication required' },
+        {
+          status: 401,
+          headers: { 'Cache-Control': 'private, no-store, max-age=0, must-revalidate' },
+        }
+      );
+    }
+
     let existingNumbers: string[] = [];
 
     try {
@@ -21,6 +35,7 @@ export async function GET() {
             apikey: anonKey,
             Authorization: `Bearer ${anonKey}`,
           },
+          cache: 'no-store',
         });
         if (res.ok) {
           const rows = await res.json();
@@ -48,16 +63,22 @@ export async function GET() {
     const nextNum = maxNum + 1;
     const candidate = `FI_MPSS_${nextNum.toString().padStart(4, '0')}`;
 
-    return NextResponse.json({
-      success: true,
-      nextNumber: candidate,
-      count: existingNumbers.length,
-    });
+    return NextResponse.json(
+      {
+        success: true,
+        nextNumber: candidate,
+        count: existingNumbers.length,
+      },
+      { headers: { 'Cache-Control': 'private, no-store, max-age=0, must-revalidate' } }
+    );
   } catch (error: any) {
     console.error('[NEXT-NUMBER ERROR]', error);
-    return NextResponse.json({
-      success: true,
-      nextNumber: 'FI_MPSS_0001',
-    });
+    return NextResponse.json(
+      {
+        success: true,
+        nextNumber: 'FI_MPSS_0001',
+      },
+      { headers: { 'Cache-Control': 'private, no-store, max-age=0, must-revalidate' } }
+    );
   }
 }

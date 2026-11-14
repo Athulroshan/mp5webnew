@@ -23,6 +23,7 @@ export async function sbFindInspectionById(id: string): Promise<any | null> {
   const { supabaseUrl } = getSupabaseConfig();
   const res = await fetch(`${supabaseUrl}/rest/v1/Inspection?id=eq.${encodeURIComponent(id)}&limit=1`, {
     headers: getHeaders(),
+    cache: 'no-store',
   });
   if (!res.ok) return null;
   const data = await res.json();
@@ -31,9 +32,9 @@ export async function sbFindInspectionById(id: string): Promise<any | null> {
 
   // Also fetch related measurements, defects, photos
   const [measRes, defRes, phoRes] = await Promise.all([
-    fetch(`${supabaseUrl}/rest/v1/InspectionMeasurement?inspectionId=eq.${encodeURIComponent(id)}`, { headers: getHeaders() }),
-    fetch(`${supabaseUrl}/rest/v1/InspectionDefect?inspectionId=eq.${encodeURIComponent(id)}`, { headers: getHeaders() }),
-    fetch(`${supabaseUrl}/rest/v1/InspectionPhoto?inspectionId=eq.${encodeURIComponent(id)}`, { headers: getHeaders() }),
+    fetch(`${supabaseUrl}/rest/v1/InspectionMeasurement?inspectionId=eq.${encodeURIComponent(id)}`, { headers: getHeaders(), cache: 'no-store' }),
+    fetch(`${supabaseUrl}/rest/v1/InspectionDefect?inspectionId=eq.${encodeURIComponent(id)}`, { headers: getHeaders(), cache: 'no-store' }),
+    fetch(`${supabaseUrl}/rest/v1/InspectionPhoto?inspectionId=eq.${encodeURIComponent(id)}`, { headers: getHeaders(), cache: 'no-store' }),
   ]);
 
   inspection.measurements = measRes.ok ? await measRes.json() : [];
@@ -49,15 +50,19 @@ export async function sbFindInspectionByNumber(inspectionNumber: string): Promis
   const { supabaseUrl } = getSupabaseConfig();
   const res = await fetch(`${supabaseUrl}/rest/v1/Inspection?inspectionNumber=eq.${encodeURIComponent(inspectionNumber)}&limit=1`, {
     headers: getHeaders(),
+    cache: 'no-store',
   });
   if (!res.ok) return null;
   const data = await res.json();
   return data && data.length > 0 ? data[0] : null;
 }
 
-export async function sbListInspections(status?: string): Promise<any[]> {
+export async function sbListInspections(userId?: string, status?: string): Promise<any[]> {
   const { supabaseUrl } = getSupabaseConfig();
   let url = `${supabaseUrl}/rest/v1/Inspection?select=*&order=createdAt.desc`;
+  if (userId) {
+    url += `&userId=eq.${encodeURIComponent(userId)}`;
+  }
   if (status && status !== 'all') {
     if (status === 'draft') {
       url += `&status=neq.FINALIZED`;
@@ -65,7 +70,7 @@ export async function sbListInspections(status?: string): Promise<any[]> {
       url += `&status=eq.${encodeURIComponent(status)}`;
     }
   }
-  const res = await fetch(url, { headers: getHeaders() });
+  const res = await fetch(url, { headers: getHeaders(), cache: 'no-store' });
   if (!res.ok) return [];
   return res.json();
 }
@@ -77,6 +82,7 @@ export async function sbCreateInspection(data: any): Promise<any> {
 
   const insertPayload = {
     id,
+    userId: data.userId || '',
     inspectionNumber: data.inspectionNumber,
     poNumber: data.poNumber ?? '',
     poQuantity: Number(data.poQuantity) || 0,
@@ -112,6 +118,7 @@ export async function sbCreateInspection(data: any): Promise<any> {
       ...getHeaders(),
       Prefer: 'return=representation',
     },
+    cache: 'no-store',
     body: JSON.stringify(insertPayload),
   });
 
@@ -157,6 +164,7 @@ export async function sbUpdateInspection(id: string, data: any): Promise<any> {
       ...getHeaders(),
       Prefer: 'return=representation',
     },
+    cache: 'no-store',
     body: JSON.stringify(cleanData),
   });
 

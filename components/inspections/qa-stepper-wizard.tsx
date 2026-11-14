@@ -247,6 +247,18 @@ function SignaturePad({
   );
 }
 
+function getAuthHeaders(): Record<string, string> {
+  if (typeof window === 'undefined') return {};
+  const token = localStorage.getItem('auth_token');
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}
+
+function getDraftStorageKey(id?: string | null, userId?: string | null): string {
+  const currentId = id || 'new';
+  const currentUserId = userId || 'anon';
+  return `mpss_draft_${currentId}_${currentUserId}`;
+}
+
 export function QAStepperWizard({ initialData }: QAStepperProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -630,7 +642,10 @@ export function QAStepperWizard({ initialData }: QAStepperProps) {
     } else if (queryReportNumber) {
       setInspectionNumber(queryReportNumber);
     } else if (!inspectionNumber) {
-      fetch('/api/inspections/next-number')
+      fetch('/api/inspections/next-number', {
+        headers: getAuthHeaders(),
+        cache: 'no-store',
+      })
         .then((res) => (res.ok ? res.json() : null))
         .then((data) => {
           if (data?.nextNumber) {
@@ -858,11 +873,21 @@ export function QAStepperWizard({ initialData }: QAStepperProps) {
         const endpoint = currentId ? `/api/inspections/${currentId}` : '/api/inspections';
         const method = currentId ? 'PATCH' : 'POST';
 
+        const authHeaders = getAuthHeaders();
         const res = await fetch(endpoint, {
           method,
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            ...authHeaders,
+          },
+          cache: 'no-store',
           body: JSON.stringify(payload),
         });
+
+        if (res.status === 401) {
+          router.push('/login?redirect=/inspections');
+          return { error: 'Authentication required. Please sign in.' };
+        }
 
         const data = await res.json();
         if (!res.ok || !data.success) {
@@ -878,6 +903,19 @@ export function QAStepperWizard({ initialData }: QAStepperProps) {
           inspectionIdRef.current = returnedId;
           setInspectionId(returnedId);
           setInspectionNumber(returnedNum);
+
+          // Save draft snapshot locally strictly scoped by inspection ID + user ID
+          if (typeof window !== 'undefined') {
+            try {
+              const storedUser = localStorage.getItem('user');
+              const parsedUser = storedUser ? JSON.parse(storedUser) : null;
+              const currentUserId = user?.id || parsedUser?.id || 'anon';
+              const draftKey = getDraftStorageKey(returnedId, currentUserId);
+              localStorage.setItem(draftKey, JSON.stringify({ ...payload, id: returnedId, updatedAt: new Date().toISOString() }));
+            } catch (storageErr) {
+              console.warn('[DRAFT STORAGE] Failed to write user-scoped draft:', storageErr);
+            }
+          }
 
           const now = new Date();
           const timeStr = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
@@ -1180,9 +1218,14 @@ export function QAStepperWizard({ initialData }: QAStepperProps) {
   ) => {
     try {
       const resizedBase64 = await resizeImage(file, 1400);
+      const authHeaders = getAuthHeaders();
       const res = await fetch('/api/upload', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...authHeaders,
+        },
+        cache: 'no-store',
         body: JSON.stringify({ image: resizedBase64 }),
       });
       const data = await res.json();
@@ -1277,9 +1320,14 @@ export function QAStepperWizard({ initialData }: QAStepperProps) {
     try {
       setUploadingDoc(true);
       const resizedBase64 = await resizeImage(file, 1400);
+      const authHeaders = getAuthHeaders();
       const res = await fetch('/api/upload', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...authHeaders,
+        },
+        cache: 'no-store',
         body: JSON.stringify({ image: resizedBase64 }),
       });
       const data = await res.json();
@@ -1343,6 +1391,8 @@ export function QAStepperWizard({ initialData }: QAStepperProps) {
 
       const res = await fetch(`/api/inspections/${targetId}/generate-excel`, {
         method: 'POST',
+        headers: getAuthHeaders(),
+        cache: 'no-store',
       });
 
       if (!res.ok) {

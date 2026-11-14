@@ -47,16 +47,29 @@ export function verifyToken(token: string): { id: string } | null {
 
 // ─── Request helpers ──────────────────────────────────────
 
-/** Extract the token from Authorization header or auth_token cookie */
-function extractToken(request: NextRequest): string | null {
+/** Extract the token from Authorization header, auth_token cookie or Cookie header */
+export function extractToken(request: NextRequest | Request): string | null {
   const header = request.headers.get("authorization");
   if (header?.startsWith("Bearer ")) return header.slice(7);
-  const cookieToken = request.cookies.get("auth_token")?.value;
-  return cookieToken || null;
+
+  // Check NextRequest cookies object if available
+  if ("cookies" in request && typeof (request as any).cookies?.get === "function") {
+    const cookieToken = (request as NextRequest).cookies.get("auth_token")?.value;
+    if (cookieToken) return cookieToken;
+  }
+
+  // Parse raw Cookie header on standard Request
+  const cookieHeader = request.headers.get("cookie");
+  if (cookieHeader) {
+    const match = cookieHeader.match(/(?:^|;\s*)auth_token=([^;]+)/);
+    if (match) return decodeURIComponent(match[1]);
+  }
+
+  return null;
 }
 
 /** Get the authenticated user from a request, or null */
-export async function getUserFromRequest(request: NextRequest) {
+export async function getUserFromRequest(request: NextRequest | Request) {
   const token = extractToken(request);
   if (!token) return null;
 
@@ -70,27 +83,38 @@ export async function getUserFromRequest(request: NextRequest) {
       name: "Administrator",
       email: process.env.ADMIN_EMAIL || "admin@mpss.com",
       role: "admin",
+      isActive: true,
     };
   }
 
-  const user = await prisma.user.findUnique({
-    where: { id: payload.id },
-    select: { id: true, name: true, email: true, role: true, isActive: true },
-  });
+  try {
+    const user = await prisma.user.findUnique({
+      where: { id: payload.id },
+      select: { id: true, name: true, email: true, role: true, isActive: true },
+    });
 
-  if (!user || !user.isActive) return null;
-  return user;
+    if (!user || !user.isActive) return null;
+    return user;
+  } catch (err) {
+    console.error("getUserFromRequest error:", err);
+    return null;
+  }
 }
 
 /** Require an authenticated user — returns the user or a 401 Response */
-export async function requireAuth(request: NextRequest) {
+export async function requireAuth(request: NextRequest | Request) {
   const user = await getUserFromRequest(request);
   if (!user) {
     return {
       user: null,
       error: Response.json(
         { success: false, message: "Authentication required" },
-        { status: 401 }
+        {
+          status: 401,
+          headers: {
+            "Cache-Control": "private, no-store, max-age=0, must-revalidate",
+          },
+        }
       ),
     };
   }
@@ -98,7 +122,7 @@ export async function requireAuth(request: NextRequest) {
 }
 
 /** Require an admin user — returns the user or a 403 Response */
-export async function requireAdmin(request: NextRequest) {
+export async function requireAdmin(request: NextRequest | Request) {
   const { user, error } = await requireAuth(request);
   if (error) return { user: null, error };
 
@@ -107,7 +131,12 @@ export async function requireAdmin(request: NextRequest) {
       user: null,
       error: Response.json(
         { success: false, message: "Admin access required" },
-        { status: 403 }
+        {
+          status: 403,
+          headers: {
+            "Cache-Control": "private, no-store, max-age=0, must-revalidate",
+          },
+        }
       ),
     };
   }

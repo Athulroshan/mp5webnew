@@ -1,9 +1,23 @@
 import { NextResponse } from 'next/server';
 import path from 'path';
 import { uploadFile, ALLOWED_MIME_TYPES, MAX_FILE_SIZE_BYTES } from '@/lib/storage';
+import { getUserFromRequest } from '@/lib/auth';
+
+export const dynamic = 'force-dynamic';
 
 export async function POST(req: Request) {
   try {
+    const user = await getUserFromRequest(req);
+    if (!user) {
+      return NextResponse.json(
+        { error: 'Authentication required' },
+        {
+          status: 401,
+          headers: { 'Cache-Control': 'private, no-store, max-age=0, must-revalidate' },
+        }
+      );
+    }
+
     const contentTypeHeader = req.headers.get('content-type') || '';
 
     // Handle base64 JSON upload
@@ -42,11 +56,14 @@ export async function POST(req: Request) {
       const safeFilename = `photo_${Date.now()}_${Math.random().toString(36).substring(2, 7)}.${ext}`;
       const saved = await uploadFile(safeFilename, buffer, mimeType);
 
-      return NextResponse.json({
-        success: true,
-        url: saved.url,
-        filename: safeFilename,
-      });
+      return NextResponse.json(
+        {
+          success: true,
+          url: saved.url,
+          filename: safeFilename,
+        },
+        { headers: { 'Cache-Control': 'private, no-store, max-age=0, must-revalidate' } }
+      );
     }
 
     // Handle multipart form data upload
@@ -81,13 +98,19 @@ export async function POST(req: Request) {
 
     const saved = await uploadFile(safeFilename, buffer, mimeType);
 
-    return NextResponse.json({
-      success: true,
-      url: saved.url,
-      filename: safeFilename,
-    });
+    return NextResponse.json(
+      {
+        success: true,
+        url: saved.url,
+        filename: safeFilename,
+      },
+      { headers: { 'Cache-Control': 'private, no-store, max-age=0, must-revalidate' } }
+    );
   } catch (error: any) {
     console.error('Error uploading photo:', error);
-    return NextResponse.json({ error: error.message || 'Upload failed' }, { status: 500 });
+    return NextResponse.json(
+      { error: error.message || 'Upload failed' },
+      { status: 500, headers: { 'Cache-Control': 'private, no-store, max-age=0, must-revalidate' } }
+    );
   }
 }
