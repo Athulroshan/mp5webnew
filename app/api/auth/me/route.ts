@@ -7,8 +7,17 @@ import { prisma } from "@/lib/prisma";
 import { NextRequest } from "next/server";
 
 export async function GET(request: NextRequest) {
+  const isOptional = request.nextUrl.searchParams.get("optional") === "1";
   const { user, error } = await requireAuth(request);
-  if (error) return error;
+  if (error) {
+    if (isOptional) {
+      return Response.json(
+        { success: true, data: { user: null } },
+        { status: 200, headers: { "Cache-Control": "private, no-store, max-age=0" } }
+      );
+    }
+    return error;
+  }
 
   try {
     // Built-in admin doesn't have a DB record

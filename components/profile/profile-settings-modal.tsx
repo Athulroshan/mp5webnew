@@ -130,7 +130,6 @@ export default function ProfileSettingsModal() {
                 onClick={async () => {
                   await logout();
                   closeProfileModal();
-                  router.push("/login");
                   router.refresh();
                 }}
                 className="text-xs font-bold text-[#C8452A] border-[#E8DAC8] hover:bg-[#F7ECE9] rounded-xl flex items-center gap-1.5 shrink-0"
@@ -193,7 +192,6 @@ export default function ProfileSettingsModal() {
               onClick={async () => {
                 await logout();
                 closeProfileModal();
-                router.push("/login");
                 router.refresh();
               }}
               className="text-xs font-bold text-[#C8452A] border-[#E8DAC8] hover:bg-[#F7ECE9] rounded-xl flex items-center gap-1.5"

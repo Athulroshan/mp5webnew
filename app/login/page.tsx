@@ -165,6 +165,15 @@ function LoginForm() {
                 {loading ? "Signing In..." : "Sign In to MPSS"}
                 <ArrowRight className="w-4 h-4 ml-1.5" />
               </Button>
+
+              <div className="text-center pt-2">
+                <Link
+                  href="/products"
+                  className="text-xs font-semibold text-[#7A746E] hover:text-[#C8452A] transition-colors"
+                >
+                  &larr; Continue exploring website without signing in
+                </Link>
+              </div>
             </form>
           </CardContent>
         </Card>

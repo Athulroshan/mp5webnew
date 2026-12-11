@@ -93,7 +93,6 @@ export default function CustomizationPage() {
                 type="button"
                 onClick={async () => {
                   await logout();
-                  router.push("/login");
                   router.refresh();
                 }}
                 title="Logout"

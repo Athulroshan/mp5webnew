@@ -57,7 +57,9 @@ export default function Header() {
   const handleLogout = async () => {
     await logout();
     setSheetOpen(false);
-    router.push("/login");
+    if (pathname?.startsWith("/admin")) {
+      router.push("/");
+    }
     router.refresh();
   };
 

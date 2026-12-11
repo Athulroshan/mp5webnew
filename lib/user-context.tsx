@@ -60,7 +60,7 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
         headers["Authorization"] = `Bearer ${token}`;
       }
 
-      const res = await fetch("/api/auth/me", {
+      const res = await fetch("/api/auth/me?optional=1", {
         headers,
         credentials: "include",
         cache: "no-store",

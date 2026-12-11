@@ -60,6 +60,18 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // Keep login restricted to Admin and Inspector roles only
+    if (user.role !== "admin" && user.role !== "inspector") {
+      return Response.json(
+        {
+          success: false,
+          message:
+            "Sign in is reserved for Admin and Inspector accounts. Visitors can explore the website without logging in.",
+        },
+        { status: 403 }
+      );
+    }
+
     // Verify password
     const valid = await comparePassword(password, user.password);
     if (!valid) {
