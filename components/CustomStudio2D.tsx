@@ -24,6 +24,8 @@ import {
 } from 'lucide-react';
 import CustomStudioEnquiryModal from './CustomStudioEnquiryModal';
 import { useCaptureDeterrent } from '@/hooks/useCaptureDeterrent';
+import { useUser } from '@/lib/user-context';
+import { watermark } from '@/lib/watermark';
 import { STUDIO } from './studioData';
 import './CustomStudio2D.css';
 
@@ -166,6 +168,9 @@ const CustomStudio2D = forwardRef<CustomStudio2DRef, CustomStudio2DProps>(
     const [isColorDropdownOpen, setIsColorDropdownOpen] = useState(false);
     const [isDownloading, setIsDownloading] = useState(false);
     const [isEnquiryModalOpen, setIsEnquiryModalOpen] = useState(false);
+
+    const { user } = useUser();
+    const isAdmin = user?.role === 'admin';
 
     // Design protection: Prevent unauthorized shortcut copying within the studio (Ctrl+S, Ctrl+U, Ctrl+P)
     useEffect(() => {
@@ -543,22 +548,34 @@ const CustomStudio2D = forwardRef<CustomStudio2DRef, CustomStudio2DProps>(
       cl.setAttribute('height', String(vb[3] * 10));
       const xml = new XMLSerializer().serializeToString(cl);
       const img = new Image();
-      img.onload = () => {
+      img.onload = async () => {
         const cv = document.createElement('canvas');
         cv.width = 1200;
         cv.height = Math.round((1200 * vb[3]) / vb[2]);
         const ctx = cv.getContext('2d');
         if (!ctx) return;
         ctx.drawImage(img, 0, 0, cv.width, cv.height);
-        cv.toBlob((b) => {
-          if (!b) return;
+
+        if (isAdmin) {
+          cv.toBlob((b) => {
+            if (!b) return;
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(b);
+            a.download = `${g}-${view}.png`;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+          });
+        } else {
+          // Non-admins (including inspectors) cannot export without watermark
+          const wmUrl = await watermark(cv.toDataURL('image/png'), 1000);
           const a = document.createElement('a');
-          a.href = URL.createObjectURL(b);
-          a.download = `${g}-${view}.png`;
+          a.href = wmUrl;
+          a.download = `${g}-${view}.jpg`;
           document.body.appendChild(a);
           a.click();
           document.body.removeChild(a);
-        });
+        }
       };
       img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(xml);
     };
@@ -856,9 +873,35 @@ const CustomStudio2D = forwardRef<CustomStudio2DRef, CustomStudio2DProps>(
       return { front, back, left, right };
     };
 
-    // ── Open Enquiry Form Modal on Download Click ───────────────────────────
+    // ── Download All 4 Sides (Clean for Admin, Enquiry + Watermark otherwise) ─
     const downloadAll4Sides = async () => {
-      // Require customer enquiry form submission before receiving final downloads
+      if (isAdmin) {
+        setIsDownloading(true);
+        try {
+          const rawSides = await handleRenderRawSides();
+          const files = [
+            { url: rawSides.front, name: 'tshirt-front.png' },
+            { url: rawSides.back, name: 'tshirt-back.png' },
+            { url: rawSides.left, name: 'tshirt-left.png' },
+            { url: rawSides.right, name: 'tshirt-right.png' },
+          ];
+          files.forEach((file, idx) => {
+            setTimeout(() => {
+              const a = document.createElement('a');
+              a.href = file.url;
+              a.download = file.name;
+              document.body.appendChild(a);
+              a.click();
+              document.body.removeChild(a);
+            }, idx * 250);
+          });
+        } finally {
+          setIsDownloading(false);
+        }
+        return;
+      }
+
+      // Non-admin (Inspector / Customer): require enquiry and apply watermark
       setIsEnquiryModalOpen(true);
     };
 
@@ -1456,10 +1499,18 @@ const CustomStudio2D = forwardRef<CustomStudio2DRef, CustomStudio2DProps>(
                 className="h-11 px-8 rounded-full bg-[#FBF3E8] border border-[#D9C7AC] hover:border-[#C8452A] hover:bg-[#F3E6D3] text-[#1F1F1F] font-bold text-xs shadow-2xs transition-all hover:-translate-y-0.5 inline-flex items-center gap-2 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
               >
                 <Download className="w-4 h-4 text-[#C8452A]" />
-                <span>Download all 4 sides</span>
+                <span>
+                  {isDownloading
+                    ? 'Preparing downloads...'
+                    : isAdmin
+                    ? 'Download all 4 sides (Clean)'
+                    : 'Download all 4 sides'}
+                </span>
               </button>
               <p className="text-xs text-[#7A746E] text-center mt-2 font-normal">
-                Submit an enquiry to receive print-ready high-resolution designs.
+                {isAdmin
+                  ? 'Admin full access: downloads high-resolution designs without watermark.'
+                  : 'Submit an enquiry to receive watermarked design previews.'}
               </p>
             </div>
           </div>

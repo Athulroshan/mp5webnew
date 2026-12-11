@@ -1,10 +1,11 @@
 /**
  * Global User & Profile Context
- * Manages logged-in user state, circular profile photo, profile settings modal, and persistent local updates.
+ * Manages authenticated user state, profile photo (scoped per user ID),
+ * profile settings modal, and server session synchronization.
  */
 "use client";
 
-import React, { createContext, useContext, useState, useEffect } from "react";
+import React, { createContext, useContext, useState, useEffect, useCallback } from "react";
 
 export interface UserProfile {
   id: string;
@@ -16,64 +17,142 @@ export interface UserProfile {
 
 interface UserContextType {
   user: UserProfile | null;
+  loading: boolean;
   setUser: React.Dispatch<React.SetStateAction<UserProfile | null>>;
+  refreshUser: () => Promise<void>;
   updateAvatar: (newUrl: string | null) => void;
   updateProfile: (data: Partial<UserProfile>) => void;
-  logout: () => void;
+  logout: () => Promise<void>;
   isProfileModalOpen: boolean;
   openProfileModal: () => void;
   closeProfileModal: () => void;
 }
 
-const defaultUser: UserProfile = {
-  id: "user-1",
-  name: "Vishnu",
-  email: "user@mpss.com",
-  role: "Garment Quality Auditor",
-  avatarUrl: null,
-};
-
 const UserContext = createContext<UserContextType | undefined>(undefined);
+
+function getScopedAvatar(userId: string): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    return localStorage.getItem(`mpss_avatar_${userId}`);
+  } catch {
+    return null;
+  }
+}
+
+export function getRoleDisplayLabel(user: UserProfile | null): string {
+  if (!user) return "";
+  if (user.role === "admin") return "Admin";
+  if (user.role === "inspector") return "Inspector";
+  return user.name || "User";
+}
 
 export function UserProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<UserProfile | null>(null);
+  const [loading, setLoading] = useState(true);
   const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
-  const [isMounted, setIsMounted] = useState(false);
 
-  useEffect(() => {
-    setIsMounted(true);
-    const stored = localStorage.getItem("user_profile");
-    if (stored) {
-      try {
-        setUser(JSON.parse(stored));
-      } catch {
-        setUser(defaultUser);
+  const refreshUser = useCallback(async () => {
+    try {
+      const token =
+        typeof window !== "undefined" ? localStorage.getItem("auth_token") : null;
+      const headers: Record<string, string> = {};
+      if (token) {
+        headers["Authorization"] = `Bearer ${token}`;
       }
-    } else {
-      // Default to logged-in user Vishnu for demonstration
-      setUser(defaultUser);
+
+      const res = await fetch("/api/auth/me", {
+        headers,
+        credentials: "include",
+        cache: "no-store",
+      });
+
+      if (!res.ok) {
+        setUser(null);
+        if (typeof window !== "undefined") {
+          localStorage.removeItem("user_profile");
+          if (res.status === 401) {
+            localStorage.removeItem("auth_token");
+            localStorage.removeItem("user");
+          }
+        }
+        return;
+      }
+
+      const json = await res.json();
+      const apiUser = json?.data?.user;
+      if (apiUser && apiUser.id) {
+        const profile: UserProfile = {
+          id: apiUser.id,
+          name: apiUser.name || (apiUser.role === "admin" ? "Admin" : "Inspector"),
+          email: apiUser.email || "",
+          role: apiUser.role || "user",
+          avatarUrl: apiUser.avatar || getScopedAvatar(apiUser.id) || null,
+        };
+        setUser(profile);
+        if (typeof window !== "undefined") {
+          localStorage.setItem("user", JSON.stringify(profile));
+        }
+      } else {
+        setUser(null);
+      }
+    } catch {
+      setUser(null);
+    } finally {
+      setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    if (isMounted && user) {
-      localStorage.setItem("user_profile", JSON.stringify(user));
-    }
-  }, [user, isMounted]);
+    refreshUser();
+  }, [refreshUser]);
 
   const updateAvatar = (newUrl: string | null) => {
-    setUser((prev) => (prev ? { ...prev, avatarUrl: newUrl } : null));
+    setUser((prev) => {
+      if (!prev) return null;
+      if (typeof window !== "undefined") {
+        if (newUrl) {
+          localStorage.setItem(`mpss_avatar_${prev.id}`, newUrl);
+        } else {
+          localStorage.removeItem(`mpss_avatar_${prev.id}`);
+        }
+      }
+      return { ...prev, avatarUrl: newUrl };
+    });
   };
 
   const updateProfile = (data: Partial<UserProfile>) => {
-    setUser((prev) => (prev ? { ...prev, ...data } : null));
+    setUser((prev) => {
+      if (!prev) return null;
+      const updated = { ...prev, ...data };
+      if (typeof window !== "undefined") {
+        if (data.avatarUrl !== undefined) {
+          if (data.avatarUrl) {
+            localStorage.setItem(`mpss_avatar_${prev.id}`, data.avatarUrl);
+          } else {
+            localStorage.removeItem(`mpss_avatar_${prev.id}`);
+          }
+        }
+        localStorage.setItem("user", JSON.stringify(updated));
+      }
+      return updated;
+    });
   };
 
-  const logout = () => {
+  const logout = async () => {
+    try {
+      await fetch("/api/auth/logout", {
+        method: "POST",
+        credentials: "include",
+      });
+    } catch {
+      // ignore network error during logout
+    }
     setUser(null);
-    localStorage.removeItem("user_profile");
-    localStorage.removeItem("auth_token");
-    localStorage.removeItem("user");
+    if (typeof window !== "undefined") {
+      localStorage.removeItem("user_profile");
+      localStorage.removeItem("auth_token");
+      localStorage.removeItem("user");
+    }
   };
 
   const openProfileModal = () => setIsProfileModalOpen(true);
@@ -83,7 +162,9 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
     <UserContext.Provider
       value={{
         user,
+        loading,
         setUser,
+        refreshUser,
         updateAvatar,
         updateProfile,
         logout,

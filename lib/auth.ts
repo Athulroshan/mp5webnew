@@ -5,7 +5,13 @@
 import jwt from "jsonwebtoken";
 import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/prisma";
-import { NextRequest } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
+import {
+  INSPECTOR_SESSION_COOKIE,
+  createVisitorId,
+  signVisitorSession,
+  verifyVisitorSession,
+} from "@/lib/session-token";
 
 const JWT_SECRET = process.env.JWT_SECRET || "fallback-secret";
 const JWT_EXPIRE = process.env.JWT_EXPIRE || "7d";
@@ -47,25 +53,29 @@ export function verifyToken(token: string): { id: string } | null {
 
 // ─── Request helpers ──────────────────────────────────────
 
+/** Read a named cookie from NextRequest or standard Request */
+export function extractCookie(request: NextRequest | Request, cookieName: string): string | null {
+  if ("cookies" in request && typeof (request as any).cookies?.get === "function") {
+    const val = (request as NextRequest).cookies.get(cookieName)?.value;
+    if (val) return val;
+  }
+
+  const cookieHeader = request.headers.get("cookie");
+  if (cookieHeader) {
+    const escaped = cookieName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const match = cookieHeader.match(new RegExp(`(?:^|;\\s*)${escaped}=([^;]+)`));
+    if (match) return decodeURIComponent(match[1]);
+  }
+
+  return null;
+}
+
 /** Extract the token from Authorization header, auth_token cookie or Cookie header */
 export function extractToken(request: NextRequest | Request): string | null {
   const header = request.headers.get("authorization");
   if (header?.startsWith("Bearer ")) return header.slice(7);
 
-  // Check NextRequest cookies object if available
-  if ("cookies" in request && typeof (request as any).cookies?.get === "function") {
-    const cookieToken = (request as NextRequest).cookies.get("auth_token")?.value;
-    if (cookieToken) return cookieToken;
-  }
-
-  // Parse raw Cookie header on standard Request
-  const cookieHeader = request.headers.get("cookie");
-  if (cookieHeader) {
-    const match = cookieHeader.match(/(?:^|;\s*)auth_token=([^;]+)/);
-    if (match) return decodeURIComponent(match[1]);
-  }
-
-  return null;
+  return extractCookie(request, "auth_token");
 }
 
 /** Get the authenticated user from a request, or null */
@@ -99,6 +109,83 @@ export async function getUserFromRequest(request: NextRequest | Request) {
     console.error("getUserFromRequest error:", err);
     return null;
   }
+}
+
+export interface InspectorIdentity {
+  id: string;
+  name: string;
+  email: string;
+  role: string;
+  isGuest: boolean;
+}
+
+/**
+ * Resolve the inspector identity without requiring login:
+ * 1. If authenticated via auth_token (registered user/admin), use that user.
+ * 2. Otherwise use the signed per-device mpss_inspector_session HttpOnly cookie.
+ * 3. If no valid session cookie exists yet, mint a new anonymous visitor ID and token.
+ */
+export async function getInspectorIdentity(
+  request: NextRequest | Request
+): Promise<{ user: InspectorIdentity; newSessionToken: string | null }> {
+  const authUser = await getUserFromRequest(request);
+  if (authUser) {
+    return {
+      user: {
+        id: authUser.id,
+        name: authUser.name || "QA Auditor",
+        email: authUser.email || "",
+        role: authUser.role || "inspector",
+        isGuest: false,
+      },
+      newSessionToken: null,
+    };
+  }
+
+  const sessionCookie = extractCookie(request, INSPECTOR_SESSION_COOKIE);
+  const visitorId = sessionCookie ? verifyVisitorSession(sessionCookie) : null;
+  if (visitorId) {
+    return {
+      user: {
+        id: visitorId,
+        name: "QA Auditor",
+        email: "",
+        role: "inspector",
+        isGuest: true,
+      },
+      newSessionToken: null,
+    };
+  }
+
+  const freshId = createVisitorId();
+  const newSessionToken = signVisitorSession(freshId);
+  return {
+    user: {
+      id: freshId,
+      name: "QA Auditor",
+      email: "",
+      role: "inspector",
+      isGuest: true,
+    },
+    newSessionToken,
+  };
+}
+
+/** Attach a newly issued visitor session cookie onto a NextResponse */
+export function applyVisitorSessionCookie(
+  response: NextResponse,
+  token: string | null
+): NextResponse {
+  if (token) {
+    response.cookies.set(INSPECTOR_SESSION_COOKIE, token, {
+      httpOnly: true,
+      sameSite: "lax",
+      path: "/",
+      maxAge: 60 * 60 * 24 * 365,
+      secure: process.env.NODE_ENV === "production",
+    });
+  }
+  return response;
 }
 
 /** Require an authenticated user — returns the user or a 401 Response */

@@ -54,10 +54,6 @@ export default function InspectionPreviewPage({ params }: { params: Promise<{ id
         headers: getAuthHeaders(),
         cache: 'no-store',
       });
-      if (res.status === 401) {
-        router.push(`/login?redirect=/inspections/${id}/preview`);
-        return;
-      }
       if (res.status === 403) {
         setError('Access Denied: You do not have permission to view this inspection report.');
         return;

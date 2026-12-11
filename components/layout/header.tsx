@@ -10,7 +10,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Search, ShoppingCart, Menu, User, ChevronRight, ChevronDown } from "lucide-react";
 import { useCart } from "@/lib/cart-context";
-import { useUser } from "@/lib/user-context";
+import { useUser, getRoleDisplayLabel } from "@/lib/user-context";
 import { buttonVariants } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
@@ -189,13 +189,17 @@ export default function Header() {
                     <div className="w-9 h-9 rounded-full overflow-hidden border border-[#C8452A] shadow-xs shrink-0">
                       <img
                         src={user.avatarUrl}
-                        alt={user.name}
+                        alt={getRoleDisplayLabel(user)}
                         className="w-full h-full object-cover"
                       />
                     </div>
                   ) : (
                     <div className="w-9 h-9 rounded-full bg-[#C8452A] text-white font-bold text-xs flex items-center justify-center shrink-0 shadow-xs">
-                      {user.name
+                      {user.role === "admin"
+                        ? "A"
+                        : user.role === "inspector"
+                        ? "I"
+                        : user.name
                         ? user.name
                             .split(" ")
                             .map((n) => n[0])
@@ -206,12 +210,17 @@ export default function Header() {
                     </div>
                   )}
 
-                  <div className="hidden xl:flex flex-col pr-1">
-                    <span className="text-xs font-bold text-[#1F1F1F] leading-tight">
-                      {user.name}
+                  <div className="flex flex-col pr-1.5">
+                    <span className="text-xs font-bold text-[#1F1F1F] leading-tight capitalize">
+                      {getRoleDisplayLabel(user)}
                     </span>
-                    <span className="text-[10px] text-[#7A746E] font-medium flex items-center gap-0.5">
-                      My Profile <ChevronDown className="h-3 w-3 text-[#7A746E]" />
+                    <span className="text-[10px] text-[#7A746E] font-medium flex items-center gap-0.5 capitalize">
+                      {user.role === "admin"
+                        ? "Full Access"
+                        : user.role === "inspector"
+                        ? "QA Inspector"
+                        : "My Profile"}{" "}
+                      <ChevronDown className="h-3 w-3 text-[#7A746E]" />
                     </span>
                   </div>
                 </button>
@@ -326,7 +335,11 @@ export default function Header() {
                       </div>
                     ) : (
                       <div className="w-10 h-10 rounded-full bg-[#C8452A] text-white font-black text-sm flex items-center justify-center shrink-0 shadow-xs">
-                        {user.name
+                        {user.role === "admin"
+                          ? "A"
+                          : user.role === "inspector"
+                          ? "I"
+                          : user.name
                           ? user.name
                               .split(" ")
                               .map((n) => n[0])
@@ -337,11 +350,15 @@ export default function Header() {
                       </div>
                     )}
                     <div className="flex-1 min-w-0">
-                      <span className="text-xs font-bold text-[#1F1F1F] block truncate">
-                        {user.name}
+                      <span className="text-xs font-bold text-[#1F1F1F] block truncate capitalize">
+                        {getRoleDisplayLabel(user)}
                       </span>
                       <span className="text-[10px] text-[#C8452A] font-semibold">
-                        Profile Settings &amp; Photo
+                        {user.role === "admin"
+                          ? "Admin • Full Access"
+                          : user.role === "inspector"
+                          ? "Inspector Account"
+                          : "Profile Settings & Photo"}
                       </span>
                     </div>
                   </button>

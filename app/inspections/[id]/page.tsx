@@ -1,9 +1,10 @@
 import React from 'react';
-import { notFound, redirect } from 'next/navigation';
+import { notFound } from 'next/navigation';
 import { cookies } from 'next/headers';
 import Link from 'next/link';
 import { prisma } from '@/lib/prisma';
 import { verifyToken } from '@/lib/auth';
+import { INSPECTOR_SESSION_COOKIE, verifyVisitorSession } from '@/lib/session-token';
 import { QAStepperWizard } from '@/components/inspections/qa-stepper-wizard';
 
 export const dynamic = 'force-dynamic';
@@ -15,34 +16,30 @@ export const metadata = {
 export default async function EditInspectionPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
 
-  // Read auth token from server cookies
   const cookieStore = await cookies();
-  const token = cookieStore.get('auth_token')?.value;
+  const authToken = cookieStore.get('auth_token')?.value;
+  const visitorCookie = cookieStore.get(INSPECTOR_SESSION_COOKIE)?.value;
 
-  if (!token) {
-    redirect(`/login?redirect=/inspections/${encodeURIComponent(id)}`);
-  }
+  let userRole = 'inspector';
+  let userId = visitorCookie ? verifyVisitorSession(visitorCookie) || '' : '';
 
-  const payload = verifyToken(token);
-  if (!payload) {
-    redirect(`/login?redirect=/inspections/${encodeURIComponent(id)}`);
-  }
-
-  let userRole = 'user';
-  let userId = payload.id;
-
-  if (payload.id === 'admin') {
-    userRole = 'admin';
-  } else {
-    const dbUser = await prisma.user.findUnique({
-      where: { id: payload.id },
-      select: { id: true, role: true, isActive: true },
-    });
-    if (!dbUser || !dbUser.isActive) {
-      redirect(`/login?redirect=/inspections/${encodeURIComponent(id)}`);
+  if (authToken) {
+    const payload = verifyToken(authToken);
+    if (payload) {
+      if (payload.id === 'admin') {
+        userRole = 'admin';
+        userId = 'admin';
+      } else {
+        const dbUser = await prisma.user.findUnique({
+          where: { id: payload.id },
+          select: { id: true, role: true, isActive: true },
+        });
+        if (dbUser && dbUser.isActive) {
+          userRole = dbUser.role;
+          userId = dbUser.id;
+        }
+      }
     }
-    userRole = dbUser.role;
-    userId = dbUser.id;
   }
 
   const inspection = await prisma.inspection.findUnique({
@@ -58,8 +55,9 @@ export default async function EditInspectionPage({ params }: { params: Promise<{
     notFound();
   }
 
-  // Verify ownership: users can only open their own inspections unless admin
-  if (inspection.userId && inspection.userId !== userId && userRole !== 'admin') {
+  // Verify ownership: users can only open their own inspections unless admin (read-only)
+  const isOwner = Boolean(userId && inspection.userId === userId);
+  if (!isOwner && userRole !== 'admin') {
     return (
       <div className="min-h-screen bg-[#FBF3E8] flex items-center justify-center p-4">
         <div className="max-w-md w-full bg-white rounded-3xl p-8 border border-[#E8DAC8] shadow-sm text-center">
@@ -94,6 +92,7 @@ export default async function EditInspectionPage({ params }: { params: Promise<{
 
   const initialData = {
     ...inspection,
+    isReadOnly: false,
     measurements: formattedMeasurements,
   };
 

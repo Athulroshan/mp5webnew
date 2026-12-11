@@ -2,13 +2,15 @@
 
 import React, { useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, ShoppingCart } from "lucide-react";
+import { ArrowLeft, ShoppingCart, User } from "lucide-react";
 import CustomStudio2D, { CustomStudio2DRef, Design } from "@/components/CustomStudio2D";
 import { useCart } from "@/lib/cart-context";
+import { useUser, getRoleDisplayLabel } from "@/lib/user-context";
 import MLogo from "@/components/ui/m-logo";
 
 export default function CustomizationPage() {
   const { addItem, totalItems } = useCart();
+  const { user, openProfileModal } = useUser();
   const studioRef = useRef<CustomStudio2DRef>(null);
   const [design, setDesign] = useState<Design | null>(null);
   const [selectedSize, setSelectedSize] = useState<"S" | "M" | "L" | "XL">("M");
@@ -71,20 +73,43 @@ export default function CustomizationPage() {
           </h1>
         </div>
 
-        {/* Right: Round Cart Button */}
-        <Link
-          href="/cart"
-          className="relative w-10 h-10 rounded-full bg-[#FFFDF9] border border-[#E6D6BD] hover:border-[#C8452A] flex items-center justify-center text-[#1F1F1F] transition-colors shadow-2xs group"
-          title="View Cart"
-          aria-label={`View Cart (${totalItems} items)`}
-        >
-          <ShoppingCart className="w-4 h-4 text-[#1F1F1F] group-hover:text-[#C8452A] transition-colors" />
-          {totalItems > 0 && (
-            <span className="absolute -top-1 -right-1 bg-[#C8452A] text-white text-[10px] font-extrabold w-4 h-4 rounded-full flex items-center justify-center shadow-xs">
-              {totalItems}
-            </span>
+        {/* Right: User Role Badge + Round Cart Button */}
+        <div className="flex items-center gap-2.5">
+          {user ? (
+            <button
+              type="button"
+              onClick={openProfileModal}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#FBF3E8] border border-[#E6D6BD] hover:border-[#C8452A] text-xs font-bold text-[#1F1F1F] transition-colors cursor-pointer"
+            >
+              <span className="w-5 h-5 rounded-full bg-[#C8452A] text-white text-[10px] font-bold flex items-center justify-center">
+                {user.role === "admin" ? "A" : user.role === "inspector" ? "I" : "U"}
+              </span>
+              <span className="capitalize">{getRoleDisplayLabel(user)}</span>
+            </button>
+          ) : (
+            <Link
+              href="/login?redirect=/custom-studio"
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#C8452A] hover:bg-[#B03820] text-white text-xs font-bold transition-colors"
+            >
+              <User className="w-3.5 h-3.5" />
+              <span>Sign In</span>
+            </Link>
           )}
-        </Link>
+
+          <Link
+            href="/cart"
+            className="relative w-10 h-10 rounded-full bg-[#FFFDF9] border border-[#E6D6BD] hover:border-[#C8452A] flex items-center justify-center text-[#1F1F1F] transition-colors shadow-2xs group"
+            title="View Cart"
+            aria-label={`View Cart (${totalItems} items)`}
+          >
+            <ShoppingCart className="w-4 h-4 text-[#1F1F1F] group-hover:text-[#C8452A] transition-colors" />
+            {totalItems > 0 && (
+              <span className="absolute -top-1 -right-1 bg-[#C8452A] text-white text-[10px] font-extrabold w-4 h-4 rounded-full flex items-center justify-center shadow-xs">
+                {totalItems}
+              </span>
+            )}
+          </Link>
+        </div>
       </header>
 
       {/* ── Custom Studio 2D Work Area ──────────────────────────────────────── */}

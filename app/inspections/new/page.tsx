@@ -1,7 +1,4 @@
 import React, { Suspense } from 'react';
-import { cookies } from 'next/headers';
-import { redirect } from 'next/navigation';
-import { verifyToken } from '@/lib/auth';
 import { QAStepperWizard } from '@/components/inspections/qa-stepper-wizard';
 
 export const dynamic = 'force-dynamic';
@@ -11,14 +8,7 @@ export const metadata = {
   description: 'Mobile-first garment quality inspection web interface linked directly to Master Excel templates.',
 };
 
-export default async function NewInspectionPage() {
-  const cookieStore = await cookies();
-  const token = cookieStore.get('auth_token')?.value;
-
-  if (!token || !verifyToken(token)) {
-    redirect('/login?redirect=/inspections/new');
-  }
-
+export default function NewInspectionPage() {
   return (
     <Suspense
       fallback={

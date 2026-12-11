@@ -10,8 +10,9 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import { User, Settings, CheckCircle2, Save, X, Camera } from "lucide-react";
-import { useUser } from "@/lib/user-context";
+import { useRouter } from "next/navigation";
+import { User, Settings, CheckCircle2, Save, X, Camera, LogOut } from "lucide-react";
+import { useUser, getRoleDisplayLabel } from "@/lib/user-context";
 import ImageUploadDropzone from "@/components/ui/image-upload-dropzone";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -24,7 +25,8 @@ import {
 } from "@/components/ui/dialog";
 
 export default function ProfileSettingsModal() {
-  const { user, updateProfile, isProfileModalOpen, closeProfileModal } = useUser();
+  const router = useRouter();
+  const { user, updateProfile, logout, isProfileModalOpen, closeProfileModal } = useUser();
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [role, setRole] = useState("");
@@ -117,9 +119,9 @@ export default function ProfileSettingsModal() {
                 </div>
               )}
               <div className="flex-1 min-w-0">
-                <p className="text-xs font-bold text-slate-900 truncate">{name || "User"}</p>
-                <p className="text-[11px] text-slate-500 truncate">
-                  {avatarUrl ? "Custom Profile Photo" : "Default Initials Avatar"}
+                <p className="text-xs font-bold text-slate-900 truncate capitalize">{getRoleDisplayLabel(user) || name || "User"}</p>
+                <p className="text-[11px] text-slate-500 truncate capitalize">
+                  {user.role === "admin" ? "Admin (Full Access)" : user.role}
                 </p>
               </div>
             </div>
@@ -143,7 +145,7 @@ export default function ProfileSettingsModal() {
                 onChange={(e) => setName(e.target.value)}
                 required
                 className="text-sm border-slate-200 rounded-xl focus-visible:ring-violet-500"
-                placeholder="e.g. Vishnu"
+                placeholder="Enter your name"
               />
             </div>
 
@@ -155,7 +157,7 @@ export default function ProfileSettingsModal() {
                 onChange={(e) => setEmail(e.target.value)}
                 required
                 className="text-sm border-slate-200 rounded-xl focus-visible:ring-violet-500"
-                placeholder="user@mpss.com"
+                placeholder="Enter email address"
               />
             </div>
 
@@ -164,29 +166,43 @@ export default function ProfileSettingsModal() {
               <Input
                 type="text"
                 value={role}
-                onChange={(e) => setRole(e.target.value)}
-                className="text-sm border-slate-200 rounded-xl focus-visible:ring-violet-500"
-                placeholder="e.g. Garment Quality Auditor"
+                readOnly
+                className="text-sm border-slate-200 rounded-xl bg-slate-50 text-slate-600 capitalize"
               />
             </div>
           </div>
 
           {/* Modal Footer Actions */}
-          <div className="flex items-center justify-end gap-3 pt-2 border-t border-slate-100">
+          <div className="flex items-center justify-between gap-3 pt-2 border-t border-slate-100">
             <Button
               type="button"
               variant="outline"
-              onClick={closeProfileModal}
-              className="text-xs font-bold text-slate-600 border-slate-300 hover:bg-slate-100 rounded-xl"
+              onClick={async () => {
+                await logout();
+                closeProfileModal();
+                router.push("/login");
+                router.refresh();
+              }}
+              className="text-xs font-bold text-[#C8452A] border-[#E8DAC8] hover:bg-[#F7ECE9] rounded-xl flex items-center gap-1.5"
             >
-              Cancel
+              <LogOut className="h-3.5 w-3.5" /> Sign Out
             </Button>
-            <Button
-              type="submit"
-              className="bg-violet-600 hover:bg-violet-700 text-white text-xs font-bold px-5 py-2 rounded-xl shadow-md transition-all flex items-center gap-1.5"
-            >
-              <Save className="h-3.5 w-3.5" /> Save Changes
-            </Button>
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={closeProfileModal}
+                className="text-xs font-bold text-slate-600 border-slate-300 hover:bg-slate-100 rounded-xl"
+              >
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                className="bg-violet-600 hover:bg-violet-700 text-white text-xs font-bold px-5 py-2 rounded-xl shadow-md transition-all flex items-center gap-1.5"
+              >
+                <Save className="h-3.5 w-3.5" /> Save Changes
+              </Button>
+            </div>
           </div>
         </form>
       </DialogContent>

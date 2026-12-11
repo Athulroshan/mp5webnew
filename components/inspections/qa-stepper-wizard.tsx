@@ -309,6 +309,10 @@ export function QAStepperWizard({ initialData }: QAStepperProps) {
   const isClearedRef = useRef<boolean>(false);
 
   useEffect(() => {
+    if (initialData?.isReadOnly) {
+      setCanWrite(false);
+      return;
+    }
     try {
       const stored = localStorage.getItem('user') || localStorage.getItem('user_profile');
       const u = stored ? JSON.parse(stored) : user;
@@ -323,12 +327,12 @@ export function QAStepperWizard({ initialData }: QAStepperProps) {
           role.includes('auditor');
         setCanWrite(Boolean(hasPermission && u.approved !== false));
       } else {
-        setCanWrite(false);
+        setCanWrite(true);
       }
     } catch {
       setCanWrite(true);
     }
-  }, [user]);
+  }, [user, initialData?.isReadOnly]);
 
   // ---------------------------------------------------------------------------
   // TAB 1: AUDIT STATE (Matching Audit sheet top-to-bottom)
@@ -884,11 +888,6 @@ export function QAStepperWizard({ initialData }: QAStepperProps) {
           body: JSON.stringify(payload),
         });
 
-        if (res.status === 401) {
-          router.push('/login?redirect=/inspections');
-          return { error: 'Authentication required. Please sign in.' };
-        }
-
         const data = await res.json();
         if (!res.ok || !data.success) {
           const errMsg = data.error || `HTTP ${res.status}`;
@@ -909,7 +908,7 @@ export function QAStepperWizard({ initialData }: QAStepperProps) {
             try {
               const storedUser = localStorage.getItem('user');
               const parsedUser = storedUser ? JSON.parse(storedUser) : null;
-              const currentUserId = user?.id || parsedUser?.id || 'anon';
+              const currentUserId = data.currentUserId || data.inspection.userId || user?.id || parsedUser?.id || 'anon';
               const draftKey = getDraftStorageKey(returnedId, currentUserId);
               localStorage.setItem(draftKey, JSON.stringify({ ...payload, id: returnedId, updatedAt: new Date().toISOString() }));
             } catch (storageErr) {

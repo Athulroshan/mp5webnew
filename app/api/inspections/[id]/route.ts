@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { getUserFromRequest } from '@/lib/auth';
+import { getInspectorIdentity, applyVisitorSessionCookie } from '@/lib/auth';
+import { INSPECTOR_SESSION_COOKIE } from '@/lib/session-token';
 import {
   sbFindInspectionById,
   sbFindInspectionByNumber,
@@ -11,16 +12,7 @@ export const dynamic = 'force-dynamic';
 
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
-    const user = await getUserFromRequest(req);
-    if (!user) {
-      return NextResponse.json(
-        { error: 'Authentication required' },
-        {
-          status: 401,
-          headers: { 'Cache-Control': 'private, no-store, max-age=0, must-revalidate' },
-        }
-      );
-    }
+    const { user, newSessionToken } = await getInspectorIdentity(req);
 
     const { id } = await params;
     let inspection: any = null;
@@ -41,23 +33,29 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     }
 
     if (!inspection) {
-      return NextResponse.json(
-        { error: 'Inspection not found' },
-        {
-          status: 404,
-          headers: { 'Cache-Control': 'private, no-store, max-age=0, must-revalidate' },
-        }
+      return applyVisitorSessionCookie(
+        NextResponse.json(
+          { error: 'Inspection not found' },
+          {
+            status: 404,
+            headers: { 'Cache-Control': 'private, no-store, max-age=0, must-revalidate' },
+          }
+        ),
+        newSessionToken
       );
     }
 
-    // Role isolation: Only owner or admin can view this inspection
-    if (inspection.userId && inspection.userId !== user.id && user.role !== 'admin') {
-      return NextResponse.json(
-        { error: 'Forbidden: You do not have permission to view this inspection' },
-        {
-          status: 403,
-          headers: { 'Cache-Control': 'private, no-store, max-age=0, must-revalidate' },
-        }
+    // Role isolation: Only owner or admin (read-only) can view this inspection
+    if (inspection.userId !== user.id && user.role !== 'admin') {
+      return applyVisitorSessionCookie(
+        NextResponse.json(
+          { error: 'Forbidden: You do not have permission to view this inspection' },
+          {
+            status: 403,
+            headers: { 'Cache-Control': 'private, no-store, max-age=0, must-revalidate' },
+          }
+        ),
+        newSessionToken
       );
     }
 
@@ -66,18 +64,23 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
       actualValues: typeof m.actualValues === 'string' ? JSON.parse(m.actualValues) : m.actualValues || [],
     }));
 
-    return NextResponse.json(
-      {
-        inspection: {
-          ...inspection,
-          measurements: formattedMeasurements,
-          itemsToCheck: typeof inspection.itemsToCheck === 'string' ? JSON.parse(inspection.itemsToCheck || '[]') : inspection.itemsToCheck || [],
-          shipmentDetails: typeof inspection.shipmentDetails === 'string' ? JSON.parse(inspection.shipmentDetails || '{}') : inspection.shipmentDetails || {},
-          cartonDetails: typeof inspection.cartonDetails === 'string' ? JSON.parse(inspection.cartonDetails || '[]') : inspection.cartonDetails || [],
-          capDetails: typeof inspection.capDetails === 'string' ? JSON.parse(inspection.capDetails || '[]') : inspection.capDetails || [],
+    return applyVisitorSessionCookie(
+      NextResponse.json(
+        {
+          inspection: {
+            ...inspection,
+            isReadOnly: inspection.userId !== user.id && user.role === 'admin',
+            measurements: formattedMeasurements,
+            itemsToCheck: typeof inspection.itemsToCheck === 'string' ? JSON.parse(inspection.itemsToCheck || '[]') : inspection.itemsToCheck || [],
+            shipmentDetails: typeof inspection.shipmentDetails === 'string' ? JSON.parse(inspection.shipmentDetails || '{}') : inspection.shipmentDetails || {},
+            cartonDetails: typeof inspection.cartonDetails === 'string' ? JSON.parse(inspection.cartonDetails || '[]') : inspection.cartonDetails || [],
+            capDetails: typeof inspection.capDetails === 'string' ? JSON.parse(inspection.capDetails || '[]') : inspection.capDetails || [],
+          },
+          currentUserId: user.id,
         },
-      },
-      { headers: { 'Cache-Control': 'private, no-store, max-age=0, must-revalidate' } }
+        { headers: { 'Cache-Control': 'private, no-store, max-age=0, must-revalidate' } }
+      ),
+      newSessionToken
     );
   } catch (error: any) {
     console.error('Error fetching inspection:', error);
@@ -93,16 +96,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
 
 export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
-    const user = await getUserFromRequest(req);
-    if (!user) {
-      return NextResponse.json(
-        { error: 'Authentication required' },
-        {
-          status: 401,
-          headers: { 'Cache-Control': 'private, no-store, max-age=0, must-revalidate' },
-        }
-      );
-    }
+    const { user, newSessionToken } = await getInspectorIdentity(req);
 
     const { id } = await params;
     const body = await req.json();
@@ -117,8 +111,11 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     if (!existing) {
       console.warn(`[BACKEND NOTICE] Inspection ID ${id} not found in DB during PATCH; redirecting to POST handler.`);
       const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-      const cookieHeader = req.headers.get('cookie');
-      if (cookieHeader) headers['cookie'] = cookieHeader;
+      const cookieParts: string[] = [];
+      const existingCookieHeader = req.headers.get('cookie');
+      if (existingCookieHeader) cookieParts.push(existingCookieHeader);
+      if (newSessionToken) cookieParts.push(`${INSPECTOR_SESSION_COOKIE}=${newSessionToken}`);
+      if (cookieParts.length > 0) headers['cookie'] = cookieParts.join('; ');
       const authHeader = req.headers.get('authorization');
       if (authHeader) headers['authorization'] = authHeader;
 
@@ -128,20 +125,26 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
         body: JSON.stringify({ ...body, id }),
       });
       const data = await createRes.json();
-      return NextResponse.json(data, {
-        status: createRes.status,
-        headers: { 'Cache-Control': 'private, no-store, max-age=0, must-revalidate' },
-      });
+      return applyVisitorSessionCookie(
+        NextResponse.json(data, {
+          status: createRes.status,
+          headers: { 'Cache-Control': 'private, no-store, max-age=0, must-revalidate' },
+        }),
+        newSessionToken
+      );
     }
 
-    // Role check: Only the owner or an admin can modify this inspection
-    if (existing.userId && existing.userId !== user.id && user.role !== 'admin') {
-      return NextResponse.json(
-        { error: 'Forbidden: You do not have permission to modify this inspection' },
-        {
-          status: 403,
-          headers: { 'Cache-Control': 'private, no-store, max-age=0, must-revalidate' },
-        }
+    // Ownership check: Only the owner or admin (full access) can modify this inspection
+    if (existing.userId !== user.id && user.role !== 'admin') {
+      return applyVisitorSessionCookie(
+        NextResponse.json(
+          { error: 'Forbidden: You do not have permission to modify this inspection' },
+          {
+            status: 403,
+            headers: { 'Cache-Control': 'private, no-store, max-age=0, must-revalidate' },
+          }
+        ),
+        newSessionToken
       );
     }
 
@@ -308,9 +311,12 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       fullRecord = await sbFindInspectionById(id);
     }
 
-    return NextResponse.json(
-      { success: true, inspection: fullRecord || updated || existing },
-      { headers: { 'Cache-Control': 'private, no-store, max-age=0, must-revalidate' } }
+    return applyVisitorSessionCookie(
+      NextResponse.json(
+        { success: true, inspection: fullRecord || updated || existing, currentUserId: user.id },
+        { headers: { 'Cache-Control': 'private, no-store, max-age=0, must-revalidate' } }
+      ),
+      newSessionToken
     );
   } catch (error: any) {
     console.error('[BACKEND ERROR] Error updating inspection draft:', error);
@@ -326,16 +332,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
 
 export async function DELETE(req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
-    const user = await getUserFromRequest(req);
-    if (!user) {
-      return NextResponse.json(
-        { error: 'Authentication required' },
-        {
-          status: 401,
-          headers: { 'Cache-Control': 'private, no-store, max-age=0, must-revalidate' },
-        }
-      );
-    }
+    const { user, newSessionToken } = await getInspectorIdentity(req);
 
     const { id } = await params;
 
@@ -346,13 +343,16 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
       existing = await sbFindInspectionById(id);
     }
 
-    if (existing && existing.userId && existing.userId !== user.id && user.role !== 'admin') {
-      return NextResponse.json(
-        { error: 'Forbidden: You do not have permission to delete this inspection' },
-        {
-          status: 403,
-          headers: { 'Cache-Control': 'private, no-store, max-age=0, must-revalidate' },
-        }
+    if (existing && existing.userId !== user.id && user.role !== 'admin') {
+      return applyVisitorSessionCookie(
+        NextResponse.json(
+          { error: 'Forbidden: You do not have permission to delete this inspection' },
+          {
+            status: 403,
+            headers: { 'Cache-Control': 'private, no-store, max-age=0, must-revalidate' },
+          }
+        ),
+        newSessionToken
       );
     }
 
@@ -369,9 +369,12 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
         });
       }
     }
-    return NextResponse.json(
-      { success: true, message: 'Inspection deleted successfully' },
-      { headers: { 'Cache-Control': 'private, no-store, max-age=0, must-revalidate' } }
+    return applyVisitorSessionCookie(
+      NextResponse.json(
+        { success: true, message: 'Inspection deleted successfully' },
+        { headers: { 'Cache-Control': 'private, no-store, max-age=0, must-revalidate' } }
+      ),
+      newSessionToken
     );
   } catch (error: any) {
     console.error('Error deleting inspection:', error);

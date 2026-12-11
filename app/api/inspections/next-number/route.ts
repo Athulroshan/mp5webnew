@@ -1,21 +1,12 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { getUserFromRequest } from '@/lib/auth';
+import { getInspectorIdentity, applyVisitorSessionCookie } from '@/lib/auth';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(req: Request) {
   try {
-    const user = await getUserFromRequest(req);
-    if (!user) {
-      return NextResponse.json(
-        { error: 'Authentication required' },
-        {
-          status: 401,
-          headers: { 'Cache-Control': 'private, no-store, max-age=0, must-revalidate' },
-        }
-      );
-    }
+    const { newSessionToken } = await getInspectorIdentity(req);
 
     let existingNumbers: string[] = [];
 
@@ -63,13 +54,16 @@ export async function GET(req: Request) {
     const nextNum = maxNum + 1;
     const candidate = `FI_MPSS_${nextNum.toString().padStart(4, '0')}`;
 
-    return NextResponse.json(
-      {
-        success: true,
-        nextNumber: candidate,
-        count: existingNumbers.length,
-      },
-      { headers: { 'Cache-Control': 'private, no-store, max-age=0, must-revalidate' } }
+    return applyVisitorSessionCookie(
+      NextResponse.json(
+        {
+          success: true,
+          nextNumber: candidate,
+          count: existingNumbers.length,
+        },
+        { headers: { 'Cache-Control': 'private, no-store, max-age=0, must-revalidate' } }
+      ),
+      newSessionToken
     );
   } catch (error: any) {
     console.error('[NEXT-NUMBER ERROR]', error);

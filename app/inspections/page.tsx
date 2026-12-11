@@ -55,10 +55,6 @@ export default function InspectionsDashboard() {
         headers: getAuthHeaders(),
         cache: 'no-store',
       });
-      if (res.status === 401) {
-        router.push('/login?redirect=/inspections');
-        return;
-      }
       if (res.ok) {
         const data = await res.json();
         if (data.nextNumber) {
@@ -90,10 +86,6 @@ export default function InspectionsDashboard() {
         headers: getAuthHeaders(),
         cache: 'no-store',
       });
-      if (res.status === 401) {
-        router.push('/login?redirect=/inspections');
-        return;
-      }
       const data = await res.json();
       if (data.inspections) {
         setInspections(data.inspections);
@@ -117,10 +109,6 @@ export default function InspectionsDashboard() {
         headers: getAuthHeaders(),
         cache: 'no-store',
       });
-      if (res.status === 401) {
-        router.push('/login?redirect=/inspections');
-        return;
-      }
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
         alert(data.error || 'Failed to delete inspection');

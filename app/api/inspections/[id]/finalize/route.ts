@@ -1,21 +1,12 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { getUserFromRequest } from '@/lib/auth';
+import { getInspectorIdentity, applyVisitorSessionCookie } from '@/lib/auth';
 
 export const dynamic = 'force-dynamic';
 
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
-    const user = await getUserFromRequest(req);
-    if (!user) {
-      return NextResponse.json(
-        { error: 'Authentication required' },
-        {
-          status: 401,
-          headers: { 'Cache-Control': 'private, no-store, max-age=0, must-revalidate' },
-        }
-      );
-    }
+    const { user, newSessionToken } = await getInspectorIdentity(req);
 
     const { id } = await params;
     const body = await req.json().catch(() => ({}));
@@ -32,23 +23,29 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     });
 
     if (!inspection) {
-      return NextResponse.json(
-        { error: 'Inspection record not found' },
-        {
-          status: 404,
-          headers: { 'Cache-Control': 'private, no-store, max-age=0, must-revalidate' },
-        }
+      return applyVisitorSessionCookie(
+        NextResponse.json(
+          { error: 'Inspection record not found' },
+          {
+            status: 404,
+            headers: { 'Cache-Control': 'private, no-store, max-age=0, must-revalidate' },
+          }
+        ),
+        newSessionToken
       );
     }
 
-    // Role check: Only owner or admin can finalize
-    if (inspection.userId && inspection.userId !== user.id && user.role !== 'admin') {
-      return NextResponse.json(
-        { error: 'Forbidden: You do not have permission to finalize this inspection' },
-        {
-          status: 403,
-          headers: { 'Cache-Control': 'private, no-store, max-age=0, must-revalidate' },
-        }
+    // Ownership check: Only owner or admin (full access) can finalize
+    if (inspection.userId !== user.id && user.role !== 'admin') {
+      return applyVisitorSessionCookie(
+        NextResponse.json(
+          { error: 'Forbidden: You do not have permission to finalize this inspection' },
+          {
+            status: 403,
+            headers: { 'Cache-Control': 'private, no-store, max-age=0, must-revalidate' },
+          }
+        ),
+        newSessionToken
       );
     }
 
@@ -93,13 +90,16 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       },
     });
 
-    return NextResponse.json(
-      {
-        success: true,
-        inspection: updatedInspection,
-        message: `Inspection ${inspection.inspectionNumber} Version ${currentVersion} finalized successfully`,
-      },
-      { headers: { 'Cache-Control': 'private, no-store, max-age=0, must-revalidate' } }
+    return applyVisitorSessionCookie(
+      NextResponse.json(
+        {
+          success: true,
+          inspection: updatedInspection,
+          message: `Inspection ${inspection.inspectionNumber} Version ${currentVersion} finalized successfully`,
+        },
+        { headers: { 'Cache-Control': 'private, no-store, max-age=0, must-revalidate' } }
+      ),
+      newSessionToken
     );
   } catch (error: any) {
     console.error('Error finalizing inspection:', error);

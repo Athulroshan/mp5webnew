@@ -1,23 +1,27 @@
 /**
- * User Login Page
- * Authenticates against /api/auth/login, handles token storage & session state
- * Styled in Warm Cream (#FBF3E8) & Terracotta (#C8452A) design system.
+ * Unified Login Page (Admin & Inspector)
+ * Authenticates against /api/auth/login and syncs global UserContext session state.
  */
 "use client";
 
-import React, { useState } from "react";
+import React, { Suspense, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Lock, Mail, ArrowRight, AlertCircle, CheckCircle2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import MLogo from "@/components/ui/m-logo";
+import { useUser } from "@/lib/user-context";
 
-export default function LoginPage() {
+function LoginForm() {
   const router = useRouter();
-  const [email, setEmail] = useState("user@mpss.com");
-  const [password, setPassword] = useState("user123");
+  const searchParams = useSearchParams();
+  const redirectTarget = searchParams?.get("redirect") || "";
+  const { setUser, refreshUser } = useUser();
+
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState(false);
@@ -31,7 +35,8 @@ export default function LoginPage() {
       const res = await fetch("/api/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, password }),
+        credentials: "include",
+        body: JSON.stringify({ email: email.trim(), password }),
       });
 
       const json = await res.json();
@@ -41,14 +46,33 @@ export default function LoginPage() {
 
       if (json.data?.token) {
         localStorage.setItem("auth_token", json.data.token);
+      }
+      if (json.data?.user) {
         localStorage.setItem("user", JSON.stringify(json.data.user));
+        setUser({
+          id: json.data.user.id,
+          name: json.data.user.name,
+          email: json.data.user.email,
+          role: json.data.user.role,
+          avatarUrl: null,
+        });
       }
 
+      await refreshUser();
       setSuccess(true);
+
+      const userRole = json.data?.user?.role;
+      const fallbackRoute =
+        userRole === "inspector" ? "/inspections" : "/products";
+      const safeRedirect =
+        redirectTarget && redirectTarget.startsWith("/")
+          ? redirectTarget
+          : fallbackRoute;
+
       setTimeout(() => {
-        router.push("/products");
+        router.push(safeRedirect);
         router.refresh();
-      }, 1000);
+      }, 600);
     } catch (err: any) {
       setError(err.message || "Login failed");
     } finally {
@@ -65,19 +89,21 @@ export default function LoginPage() {
               <MLogo size={40} strokeColor="#C8452A" />
             </div>
           </Link>
-          <p className="eyebrow-label mb-1">CLIENT ACCESS</p>
+          <p className="eyebrow-label mb-1">AUTHORIZED ACCESS</p>
           <h1 className="text-2xl sm:text-3xl font-extrabold text-[#1F1F1F]">
             Sign In to <span className="text-[#C8452A]">MPSS</span>
           </h1>
           <p className="text-xs text-[#7A746E] font-medium mt-1">
-            Access your custom orders, 3D designs &amp; quality inspection tracking
+            Sign in with your Admin or Inspector credentials
           </p>
         </div>
 
         <Card className="rounded-[28px] border-[#E8DAC8] bg-white shadow-xs p-2 sm:p-4">
           <CardHeader className="space-y-1 pb-4 border-b border-[#E8DAC8]">
-            <CardTitle className="text-base font-bold text-[#1F1F1F]">Account Credentials</CardTitle>
-            <CardDescription className="text-xs text-[#7A746E]">Enter your email and password to continue</CardDescription>
+            <CardTitle className="text-base font-bold text-[#1F1F1F]">Account Sign In</CardTitle>
+            <CardDescription className="text-xs text-[#7A746E]">
+              Enter your email and password to continue
+            </CardDescription>
           </CardHeader>
           <CardContent className="pt-6">
             {error && (
@@ -96,22 +122,27 @@ export default function LoginPage() {
 
             <form onSubmit={handleLogin} className="space-y-4">
               <div className="space-y-1.5">
-                <label className="text-xs font-bold text-[#1F1F1F] uppercase tracking-wider">Email Address</label>
+                <label className="text-xs font-bold text-[#1F1F1F] uppercase tracking-wider">
+                  Email Address
+                </label>
                 <div className="relative">
                   <Mail className="w-4 h-4 absolute left-3.5 top-3 text-[#7A746E]" />
                   <Input
-                    type="email"
+                    type="text"
                     required
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    placeholder="user@mpss.com"
+                    placeholder="Enter your email address"
+                    autoComplete="username"
                     className="pl-10 bg-[#FBF3E8]/50 border-[#E8DAC8] rounded-full text-sm"
                   />
                 </div>
               </div>
 
               <div className="space-y-1.5">
-                <label className="text-xs font-bold text-[#1F1F1F] uppercase tracking-wider">Password</label>
+                <label className="text-xs font-bold text-[#1F1F1F] uppercase tracking-wider">
+                  Password
+                </label>
                 <div className="relative">
                   <Lock className="w-4 h-4 absolute left-3.5 top-3 text-[#7A746E]" />
                   <Input
@@ -119,15 +150,11 @@ export default function LoginPage() {
                     required
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    placeholder="••••••••"
+                    placeholder="Enter your password"
+                    autoComplete="current-password"
                     className="pl-10 bg-[#FBF3E8]/50 border-[#E8DAC8] rounded-full text-sm"
                   />
                 </div>
-              </div>
-
-              <div className="p-3 bg-[#F3E6D3] rounded-2xl text-xs text-[#1F1F1F] border border-[#E8DAC8] space-y-1">
-                <p className="font-bold text-[#C8452A]">Demo User Account:</p>
-                <p>Email: <code className="bg-white px-1.5 py-0.5 rounded border border-[#E8DAC8]">user@mpss.com</code> | Password: <code className="bg-white px-1.5 py-0.5 rounded border border-[#E8DAC8]">user123</code></p>
               </div>
 
               <Button
@@ -138,17 +165,24 @@ export default function LoginPage() {
                 {loading ? "Signing In..." : "Sign In to MPSS"}
                 <ArrowRight className="w-4 h-4 ml-1.5" />
               </Button>
-
-              <div className="text-center pt-2 text-xs text-[#7A746E]">
-                Don&apos;t have an account?{" "}
-                <Link href="/register" className="text-[#C8452A] font-bold hover:underline">
-                  Create Account
-                </Link>
-              </div>
             </form>
           </CardContent>
         </Card>
       </div>
     </div>
+  );
+}
+
+export default function LoginPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="min-h-screen bg-[#FBF3E8] flex items-center justify-center">
+          <div className="w-8 h-8 border-4 border-[#C8452A] border-t-transparent rounded-full animate-spin" />
+        </div>
+      }
+    >
+      <LoginForm />
+    </Suspense>
   );
 }

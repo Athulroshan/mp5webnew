@@ -6,11 +6,13 @@ import { ShieldCheck, Lock, Mail, ArrowRight, AlertCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { useUser } from "@/lib/user-context";
 
 export default function AdminLoginPage() {
   const router = useRouter();
-  const [email, setEmail] = useState("admin@mpss.com");
-  const [password, setPassword] = useState("admin123");
+  const { refreshUser } = useUser();
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
@@ -23,6 +25,7 @@ export default function AdminLoginPage() {
       const res = await fetch("/api/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        credentials: "include",
         body: JSON.stringify({ email, password }),
       });
 
@@ -41,6 +44,7 @@ export default function AdminLoginPage() {
         localStorage.setItem("user", JSON.stringify(json.data.user));
       }
 
+      await refreshUser();
       router.push("/admin");
       router.refresh();
     } catch (err: any) {
@@ -86,7 +90,7 @@ export default function AdminLoginPage() {
                     required
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    placeholder="admin@mpss.com"
+                    placeholder="Enter admin email or username"
                     className="pl-9"
                   />
                 </div>
@@ -103,15 +107,10 @@ export default function AdminLoginPage() {
                     required
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    placeholder="••••••••"
+                    placeholder="Enter password"
                     className="pl-9"
                   />
                 </div>
-              </div>
-
-              <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-800 space-y-1">
-                <p>Demo Credentials:</p>
-                <p>Email: <code className="bg-amber-100 px-1 rounded">admin@mpss.com</code> | Password: <code className="bg-amber-100 px-1 rounded">admin123</code></p>
               </div>
 
               <Button
