@@ -70,8 +70,8 @@ export default function ProfileSettingsModal() {
 
   return (
     <Dialog open={isProfileModalOpen} onOpenChange={(open) => !open && closeProfileModal()}>
-      <DialogContent className="sm:max-w-md bg-white p-0 rounded-2xl shadow-2xl overflow-hidden border border-slate-200">
-        <DialogHeader className="p-5 pb-4 border-b border-slate-100 bg-slate-50/90 backdrop-blur">
+      <DialogContent className="sm:max-w-md max-h-[90vh] bg-white p-0 rounded-2xl shadow-2xl overflow-y-auto border border-slate-200">
+        <DialogHeader className="p-4 sm:p-5 pb-3 border-b border-slate-100 bg-slate-50/90 backdrop-blur sticky top-0 z-10">
           <DialogTitle className="text-lg font-extrabold text-slate-900 flex items-center gap-2">
             <Settings className="h-5 w-5 text-violet-600 shrink-0" />
             Profile Settings
@@ -81,7 +81,7 @@ export default function ProfileSettingsModal() {
           </DialogDescription>
         </DialogHeader>
 
-        <form onSubmit={handleSave} className="p-5 sm:p-6 space-y-6">
+        <form onSubmit={handleSave} className="p-4 sm:p-5 space-y-4">
           {/* Success Banner */}
           {isSaved && (
             <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl flex items-center gap-2 text-xs text-emerald-700 font-bold animate-in fade-in-0 duration-200">
@@ -124,6 +124,19 @@ export default function ProfileSettingsModal() {
                   {user.role === "admin" ? "Admin (Full Access)" : user.role}
                 </p>
               </div>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={async () => {
+                  await logout();
+                  closeProfileModal();
+                  router.push("/login");
+                  router.refresh();
+                }}
+                className="text-xs font-bold text-[#C8452A] border-[#E8DAC8] hover:bg-[#F7ECE9] rounded-xl flex items-center gap-1.5 shrink-0"
+              >
+                <LogOut className="h-3.5 w-3.5" /> Logout
+              </Button>
             </div>
 
             {/* Dropzone Component for Photo Upload */}

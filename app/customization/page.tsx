@@ -2,15 +2,17 @@
 
 import React, { useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, ShoppingCart, User } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { ArrowLeft, ShoppingCart, User, LogOut } from "lucide-react";
 import CustomStudio2D, { CustomStudio2DRef, Design } from "@/components/CustomStudio2D";
 import { useCart } from "@/lib/cart-context";
 import { useUser, getRoleDisplayLabel } from "@/lib/user-context";
 import MLogo from "@/components/ui/m-logo";
 
 export default function CustomizationPage() {
+  const router = useRouter();
   const { addItem, totalItems } = useCart();
-  const { user, openProfileModal } = useUser();
+  const { user, openProfileModal, logout } = useUser();
   const studioRef = useRef<CustomStudio2DRef>(null);
   const [design, setDesign] = useState<Design | null>(null);
   const [selectedSize, setSelectedSize] = useState<"S" | "M" | "L" | "XL">("M");
@@ -73,19 +75,34 @@ export default function CustomizationPage() {
           </h1>
         </div>
 
-        {/* Right: User Role Badge + Round Cart Button */}
-        <div className="flex items-center gap-2.5">
+        {/* Right: User Role Badge + Logout + Round Cart Button */}
+        <div className="flex items-center gap-2">
           {user ? (
-            <button
-              type="button"
-              onClick={openProfileModal}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#FBF3E8] border border-[#E6D6BD] hover:border-[#C8452A] text-xs font-bold text-[#1F1F1F] transition-colors cursor-pointer"
-            >
-              <span className="w-5 h-5 rounded-full bg-[#C8452A] text-white text-[10px] font-bold flex items-center justify-center">
-                {user.role === "admin" ? "A" : user.role === "inspector" ? "I" : "U"}
-              </span>
-              <span className="capitalize">{getRoleDisplayLabel(user)}</span>
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={openProfileModal}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#FBF3E8] border border-[#E6D6BD] hover:border-[#C8452A] text-xs font-bold text-[#1F1F1F] transition-colors cursor-pointer"
+              >
+                <span className="w-5 h-5 rounded-full bg-[#C8452A] text-white text-[10px] font-bold flex items-center justify-center">
+                  {user.role === "admin" ? "A" : user.role === "inspector" ? "I" : "U"}
+                </span>
+                <span className="capitalize">{getRoleDisplayLabel(user)}</span>
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  await logout();
+                  router.push("/login");
+                  router.refresh();
+                }}
+                title="Logout"
+                className="flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-[#FFFDF9] border border-[#E6D6BD] hover:border-[#C8452A] text-xs font-bold text-[#C8452A] transition-colors cursor-pointer"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Logout</span>
+              </button>
+            </>
           ) : (
             <Link
               href="/login?redirect=/custom-studio"

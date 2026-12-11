@@ -7,8 +7,8 @@
 
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { Search, ShoppingCart, Menu, User, ChevronRight, ChevronDown } from "lucide-react";
+import { usePathname, useRouter } from "next/navigation";
+import { Search, ShoppingCart, Menu, User, ChevronRight, ChevronDown, LogOut } from "lucide-react";
 import { useCart } from "@/lib/cart-context";
 import { useUser, getRoleDisplayLabel } from "@/lib/user-context";
 import { buttonVariants } from "@/components/ui/button";
@@ -50,8 +50,16 @@ export default function Header() {
   const [isScrolled, setIsScrolled] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
   const { totalItems } = useCart();
-  const { user, openProfileModal } = useUser();
+  const { user, openProfileModal, logout } = useUser();
   const pathname = usePathname();
+  const router = useRouter();
+
+  const handleLogout = async () => {
+    await logout();
+    setSheetOpen(false);
+    router.push("/login");
+    router.refresh();
+  };
 
   // Detect whether current page is under Services context
   const isServicesSection =
@@ -179,7 +187,7 @@ export default function Header() {
 
             {/* Logged-in User Profile Compact Avatar */}
             {user ? (
-              <div className="relative group">
+              <div className="relative group flex items-center">
                 <button
                   onClick={openProfileModal}
                   className="flex items-center gap-2.5 p-1.5 rounded-full bg-[#FBF3E8] hover:bg-[#F3E6D3] border border-[#E8DAC8] transition-all cursor-pointer text-left"
@@ -223,6 +231,15 @@ export default function Header() {
                       <ChevronDown className="h-3 w-3 text-[#7A746E]" />
                     </span>
                   </div>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  title="Logout"
+                  className="ml-1.5 px-3 py-2 rounded-full bg-[#FFFDF9] hover:bg-[#F7ECE9] border border-[#E8DAC8] hover:border-[#C8452A] text-xs font-bold text-[#C8452A] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  <LogOut className="h-3.5 w-3.5" />
+                  <span>Logout</span>
                 </button>
               </div>
             ) : (
@@ -318,50 +335,60 @@ export default function Header() {
                 </Link>
 
                 {user ? (
-                  <button
-                    onClick={() => {
-                      setSheetOpen(false);
-                      openProfileModal();
-                    }}
-                    className="flex items-center gap-3 w-full p-2.5 rounded-2xl bg-white border border-[#E8DAC8] hover:bg-[#F3E6D3] transition-colors text-left"
-                  >
-                    {user.avatarUrl ? (
-                      <div className="w-10 h-10 rounded-full overflow-hidden border-2 border-[#C8452A] shadow-xs shrink-0">
-                        <img
-                          src={user.avatarUrl}
-                          alt={user.name}
-                          className="w-full h-full object-cover"
-                        />
+                  <div className="space-y-2">
+                    <button
+                      onClick={() => {
+                        setSheetOpen(false);
+                        openProfileModal();
+                      }}
+                      className="flex items-center gap-3 w-full p-2.5 rounded-2xl bg-white border border-[#E8DAC8] hover:bg-[#F3E6D3] transition-colors text-left"
+                    >
+                      {user.avatarUrl ? (
+                        <div className="w-10 h-10 rounded-full overflow-hidden border-2 border-[#C8452A] shadow-xs shrink-0">
+                          <img
+                            src={user.avatarUrl}
+                            alt={user.name}
+                            className="w-full h-full object-cover"
+                          />
+                        </div>
+                      ) : (
+                        <div className="w-10 h-10 rounded-full bg-[#C8452A] text-white font-black text-sm flex items-center justify-center shrink-0 shadow-xs">
+                          {user.role === "admin"
+                            ? "A"
+                            : user.role === "inspector"
+                            ? "I"
+                            : user.name
+                            ? user.name
+                                .split(" ")
+                                .map((n) => n[0])
+                                .join("")
+                                .slice(0, 2)
+                                .toUpperCase()
+                            : "U"}
+                        </div>
+                      )}
+                      <div className="flex-1 min-w-0">
+                        <span className="text-xs font-bold text-[#1F1F1F] block truncate capitalize">
+                          {getRoleDisplayLabel(user)}
+                        </span>
+                        <span className="text-[10px] text-[#C8452A] font-semibold">
+                          {user.role === "admin"
+                            ? "Admin • Full Access"
+                            : user.role === "inspector"
+                            ? "Inspector Account"
+                            : "Profile Settings & Photo"}
+                        </span>
                       </div>
-                    ) : (
-                      <div className="w-10 h-10 rounded-full bg-[#C8452A] text-white font-black text-sm flex items-center justify-center shrink-0 shadow-xs">
-                        {user.role === "admin"
-                          ? "A"
-                          : user.role === "inspector"
-                          ? "I"
-                          : user.name
-                          ? user.name
-                              .split(" ")
-                              .map((n) => n[0])
-                              .join("")
-                              .slice(0, 2)
-                              .toUpperCase()
-                          : "U"}
-                      </div>
-                    )}
-                    <div className="flex-1 min-w-0">
-                      <span className="text-xs font-bold text-[#1F1F1F] block truncate capitalize">
-                        {getRoleDisplayLabel(user)}
-                      </span>
-                      <span className="text-[10px] text-[#C8452A] font-semibold">
-                        {user.role === "admin"
-                          ? "Admin • Full Access"
-                          : user.role === "inspector"
-                          ? "Inspector Account"
-                          : "Profile Settings & Photo"}
-                      </span>
-                    </div>
-                  </button>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleLogout}
+                      className="flex items-center justify-center gap-2 w-full py-2.5 rounded-full bg-white border border-[#E8DAC8] hover:border-[#C8452A] text-[#C8452A] text-xs font-bold transition-colors"
+                    >
+                      <LogOut className="h-3.5 w-3.5" />
+                      <span>Logout</span>
+                    </button>
+                  </div>
                 ) : (
                   <Link
                     href="/login"
