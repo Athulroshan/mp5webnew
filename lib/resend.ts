@@ -7,10 +7,12 @@ export interface EmailAttachment {
   filename: string;
   content: string; // Base64 encoded string or data URL
   contentType?: string;
+  contentId?: string; // Optional CID for inline <img src="cid:..." /> embedding
 }
 
 export interface SendEmailOptions {
   to: string | string[];
+  cc?: string | string[];
   subject: string;
   html: string;
   text?: string;
@@ -26,6 +28,21 @@ export interface ResendResponse {
 }
 
 /**
+ * Strip CR/LF characters to prevent email header injection.
+ */
+function stripHeaderControlChars(value: string): string {
+  return value.replace(/[\r\n]+/g, ' ').trim();
+}
+
+function normalizeEmailList(input?: string | string[]): string[] {
+  if (!input) return [];
+  const rawList = Array.isArray(input) ? input : input.split(',');
+  return rawList
+    .map((item) => stripHeaderControlChars(item))
+    .filter((item) => item.length > 0 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(item));
+}
+
+/**
  * Send an email using Resend REST API
  */
 export async function sendResendEmail(options: SendEmailOptions): Promise<ResendResponse> {
@@ -38,41 +55,61 @@ export async function sendResendEmail(options: SendEmailOptions): Promise<Resend
     };
   }
 
-  // Sender email - defaults to Resend testing domain if custom domain is not yet configured
-  const fromEmail =
+  // Sender email must come from verified business domain config (never customer email)
+  const rawFrom =
     options.from ||
     process.env.RESEND_FROM_EMAIL ||
     'MPSS Custom Studio <onboarding@resend.dev>';
+  const fromEmail = stripHeaderControlChars(rawFrom);
 
-  const recipients = Array.isArray(options.to) ? options.to : [options.to];
+  const recipients = normalizeEmailList(options.to);
+  if (recipients.length === 0) {
+    return {
+      success: false,
+      error: 'No valid recipient (TO) email address configured.',
+    };
+  }
 
-  // Format attachments for Resend
+  const ccRecipients = normalizeEmailList(options.cc);
+  const safeSubject = stripHeaderControlChars(options.subject);
+
+  // Format attachments for Resend (including optional content_id for inline CID display)
   const formattedAttachments = options.attachments?.map((att) => {
-    // Strip data:image/...;base64, prefix if present
     let rawBase64 = att.content;
     const match = rawBase64.match(/^data:([^;]+);base64,(.+)$/);
     if (match) {
       rawBase64 = match[2];
     }
-    return {
-      filename: att.filename,
+    const entry: Record<string, string> = {
+      filename: stripHeaderControlChars(att.filename),
       content: rawBase64,
     };
+    if (att.contentId) {
+      entry.content_id = stripHeaderControlChars(att.contentId).slice(0, 127);
+    }
+    return entry;
   });
 
   const payload: Record<string, any> = {
     from: fromEmail,
     to: recipients,
-    subject: options.subject,
+    subject: safeSubject,
     html: options.html,
   };
+
+  if (ccRecipients.length > 0) {
+    payload.cc = ccRecipients;
+  }
 
   if (options.text) {
     payload.text = options.text;
   }
 
   if (options.replyTo) {
-    payload.reply_to = options.replyTo;
+    const cleanReplyTo = stripHeaderControlChars(options.replyTo);
+    if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanReplyTo)) {
+      payload.reply_to = cleanReplyTo;
+    }
   }
 
   if (formattedAttachments && formattedAttachments.length > 0) {

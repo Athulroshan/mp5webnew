@@ -1,15 +1,24 @@
+import crypto from 'crypto';
 import { NextRequest, NextResponse } from 'next/server';
-import nodemailer from 'nodemailer';
 import { prisma } from '@/lib/prisma';
+import {
+  saveEnquiryImageFile,
+  StoredEnquiryFile,
+  parseAndValidateImageDataUrl,
+} from '@/lib/enquiry-storage';
+import {
+  deliverPendingEnquiryEmails,
+} from '@/lib/enquiry-service';
 
-// Basic in-memory rate limiting to prevent spam and flooding
+export const dynamic = 'force-dynamic';
+
+// In-memory burst rate limiting
 const rateLimitMap = new Map<string, { count: number; lastTime: number }>();
 
 function isRateLimited(identifier: string): boolean {
   const now = Date.now();
   const entry = rateLimitMap.get(identifier);
 
-  // Clean up entries older than 10 minutes periodically
   if (rateLimitMap.size > 500) {
     for (const [k, v] of rateLimitMap.entries()) {
       if (now - v.lastTime > 600000) rateLimitMap.delete(k);
@@ -21,45 +30,54 @@ function isRateLimited(identifier: string): boolean {
     return false;
   }
 
-  // If submitted again within 5 seconds -> duplicate / rate limited
-  if (now - entry.lastTime < 5000) {
+  if (now - entry.lastTime < 4000) {
     return true;
   }
 
-  // Max 5 submissions per 60 seconds
   if (now - entry.lastTime < 60000) {
-    if (entry.count >= 5) {
-      return true;
-    }
+    if (entry.count >= 6) return true;
     entry.count += 1;
     entry.lastTime = now;
     return false;
   }
 
-  // Reset window
   rateLimitMap.set(identifier, { count: 1, lastTime: now });
   return false;
 }
 
-/**
- * HTML-escape helper to prevent HTML injection in emails
- */
-function escapeHtml(str: any): string {
-  if (str === null || str === undefined) return '';
-  return String(str)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#039;');
+function sanitizeText(value: unknown, maxLength = 500): string {
+  if (typeof value !== 'string') return '';
+  return value
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '')
+    .trim()
+    .slice(0, maxLength);
+}
+
+function sanitizeHexColor(value: unknown, fallback = '#ffffff'): string {
+  if (typeof value !== 'string') return fallback;
+  const trimmed = value.trim();
+  return /^#[0-9a-fA-F]{3,8}$/.test(trimmed) ? trimmed : fallback;
+}
+
+function generateEnquiryNumber(): string {
+  const now = new Date();
+  const datePart = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  })
+    .format(now)
+    .replace(/-/g, '');
+  const rand = crypto.randomBytes(2).toString('hex').toUpperCase();
+  return `ENQ-${datePart}-${rand}`;
 }
 
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
 
-    // ── 1. Honeypot check (anti-bot) ──────────────────────────────────────────
-    // If hidden honeypot field is filled, silently acknowledge without sending email
+    // 1. Spam / honeypot / automated timing checks
     if (body.hp || body.honeypot || body.company_fax) {
       return NextResponse.json({
         success: true,
@@ -67,19 +85,33 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    const name = typeof body.name === 'string' ? body.name.trim() : '';
-    const email = typeof body.email === 'string' ? body.email.trim() : '';
-    const phone = typeof body.phone === 'string' ? body.phone.trim() : '';
-    const organization = typeof body.organization === 'string' ? body.organization.trim() : '';
-    const quantity = typeof body.quantity === 'string' ? body.quantity.trim() : String(body.quantity || '');
-    const sizes = typeof body.sizes === 'string' ? body.sizes.trim() : '';
-    const notes = typeof body.notes === 'string' ? body.notes.trim() : '';
-    const style = typeof body.style === 'string' ? body.style.trim() : 'Round neck';
-    const colors = body.colors || { body: '#ffffff', sleeves: '#ffffff', collar: '#ffffff' };
-    const designs = body.designs || {};
+    if (typeof body.formOpenedAt === 'number' && body.formOpenedAt > 0) {
+      const elapsedMs = Date.now() - body.formOpenedAt;
+      if (elapsedMs >= 0 && elapsedMs < 1000) {
+        return NextResponse.json(
+          { success: false, error: 'Automated submission detected. Please try again normally.' },
+          { status: 400 }
+        );
+      }
+    }
 
-    // ── 2. Server-side validation ─────────────────────────────────────────────
-    if (!name || name.length < 2) {
+    // 2. Sanitize & validate required fields
+    const fullName = sanitizeText(body.name ?? body.fullName, 120);
+    const email = sanitizeText(body.email, 160);
+    const phone = sanitizeText(body.phone, 40);
+    const organisation = sanitizeText(body.organization ?? body.organisation, 160);
+    const orderQuantity = sanitizeText(
+      body.quantity ?? body.orderQuantity ?? (body.quantity !== undefined ? String(body.quantity) : ''),
+      60
+    );
+    const sizesBreakdown = sanitizeText(body.sizes ?? body.sizesBreakdown, 200);
+    const additionalNotes = sanitizeText(body.notes ?? body.additionalNotes, 1500);
+
+    const rawSubmissionId = sanitizeText(body.submissionId, 100);
+    const submissionId =
+      rawSubmissionId || `sub_${Date.now()}_${crypto.randomBytes(6).toString('hex')}`;
+
+    if (!fullName || fullName.length < 2) {
       return NextResponse.json(
         { success: false, error: 'Full Name is required (minimum 2 characters).' },
         { status: 400 }
@@ -101,276 +133,214 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    if (!quantity) {
+    if (!orderQuantity) {
       return NextResponse.json(
         { success: false, error: 'Order quantity is required.' },
         { status: 400 }
       );
     }
 
-    // ── 3. Rate limiting check ────────────────────────────────────────────────
-    const clientIp =
-      req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
-      req.headers.get('x-real-ip') ||
-      'unknown-ip';
-    const rateLimitKey = `${clientIp}:${email.toLowerCase()}`;
+    // 3. Idempotency check against database (prevent duplicate rows and duplicate emails)
+    const existingBySubId = await prisma.customEnquiry.findUnique({
+      where: { submissionId },
+    });
 
-    if (isRateLimited(rateLimitKey)) {
+    if (existingBySubId) {
       return NextResponse.json(
         {
           success: false,
-          error: 'Too many requests received in a short period. Please wait a moment and try again.',
+          duplicate: true,
+          enquiryId: existingBySubId.id,
+          enquiryNumber: existingBySubId.enquiryNumber,
+          error: `This enquiry was already submitted (Ref: ${existingBySubId.enquiryNumber}).`,
+        },
+        { status: 409, headers: { 'Cache-Control': 'private, no-store, max-age=0' } }
+      );
+    }
+
+    // 4. Rate limit check for new submissions
+    if (isRateLimited(email.toLowerCase())) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: 'Too many requests received in a short period. Please wait a few seconds and try again.',
         },
         { status: 429 }
       );
     }
 
-    // ── 4. Save to Database (Prisma ContactInquiry) ──────────────────────────
-    let inquiryId: string | null = null;
+    // 5. Extract & validate design configuration, product metadata, and image data URLs
+    const style = sanitizeText(body.style, 60) || 'Round neck';
+    const isPolo = style.toLowerCase().includes('polo');
+    const productDetails = {
+      category: sanitizeText(body.productDetails?.category, 80) || 'Custom Apparel T-Shirt',
+      style: isPolo ? 'Polo T-Shirt' : 'Round Neck T-Shirt',
+      material:
+        sanitizeText(body.productDetails?.material, 120) ||
+        (isPolo ? '100% Cotton Pique (220 GSM)' : '100% Combed Cotton (180 GSM)'),
+    };
+
+    const colors = {
+      body: sanitizeHexColor(body.colors?.body),
+      sleeves: sanitizeHexColor(body.colors?.sleeves),
+      collar: sanitizeHexColor(body.colors?.collar),
+    };
+
+    const colorsNames = {
+      body: sanitizeText(body.colorsNames?.body, 60),
+      sleeves: sanitizeText(body.colorsNames?.sleeves, 60),
+      collar: sanitizeText(body.colorsNames?.collar, 60),
+    };
+
+    const customisationSummary = sanitizeText(body.designSummary, 600);
+    const placedElements = Array.isArray(body.placedElements)
+      ? body.placedElements.slice(0, 30).map((el: any) => ({
+          view: sanitizeText(el?.view, 30),
+          type: sanitizeText(el?.type, 20),
+          text: sanitizeText(el?.text, 120),
+          font: sanitizeText(el?.font, 60),
+          color: sanitizeHexColor(el?.color, '#1F1F1F'),
+        }))
+      : [];
+
+    const rawDesigns = body.designs && typeof body.designs === 'object' ? body.designs : {};
+    const sideSpecs: Array<{ key: 'front' | 'back' | 'left' | 'right'; label: string }> = [
+      { key: 'front', label: 'Front View' },
+      { key: 'back', label: 'Back View' },
+      { key: 'left', label: 'Left Sleeve' },
+      { key: 'right', label: 'Right Sleeve' },
+    ];
+
+    // Pre-validate all generated sample images & reference images before touching storage/DB
+    const validatedSamples: Array<{ key: string; label: string; dataUrl: string }> = [];
+    const rawReferences: Array<{ label: string; dataUrl: string }> = [];
     try {
-      const saved = await prisma.contactInquiry.create({
-        data: {
-          name,
-          email,
-          phone,
-          service: 'Custom T-Shirt Studio',
-          message: `Style: ${style} | Quantity: ${quantity} | Sizes: ${sizes || 'N/A'}\nColours: Body ${colors.body}, Sleeves ${colors.sleeves}, Collar ${colors.collar}\nNotes: ${notes || 'None'}\nOrganization: ${organization || 'None'}`,
-          status: 'new',
-        },
-      });
-      inquiryId = saved.id;
-    } catch (dbErr: any) {
-      console.warn('[ENQUIRY API] Database record warning:', dbErr?.message);
-    }
-
-    // ── 5. Attempt Email Notification if Credentials Configured ───────────────
-    // Email delivery can be updated/enabled whenever credentials are ready.
-    // Submission and design downloads succeed immediately regardless.
-    const gmailUser = process.env.GMAIL_USER;
-    const gmailPass = process.env.GMAIL_APP_PASSWORD;
-    let emailSent = false;
-    let messageId: string | null = null;
-
-    if (gmailUser && gmailPass && gmailUser.trim() !== '' && gmailPass.trim() !== '') {
-      try {
-        const attachments: Array<{
-          filename: string;
-          content: Buffer;
-          cid: string;
-          contentType: string;
-        }> = [];
-
-        const sideEntries: Array<{ key: 'front' | 'back' | 'left' | 'right'; label: string; cid: string }> = [
-          { key: 'front', label: 'Front View', cid: 'front-design' },
-          { key: 'back', label: 'Back View', cid: 'back-design' },
-          { key: 'left', label: 'Left Sleeve', cid: 'left-design' },
-          { key: 'right', label: 'Right Sleeve', cid: 'right-design' },
-        ];
-
-        for (const side of sideEntries) {
-          const dataUrl = designs[side.key];
-          if (typeof dataUrl === 'string' && dataUrl.startsWith('data:image/')) {
-            const matches = dataUrl.match(/^data:([^;]+);base64,(.+)$/);
-            if (matches && matches[2]) {
-              const buffer = Buffer.from(matches[2], 'base64');
-              attachments.push({
-                filename: `tshirt-${side.key}.jpg`,
-                content: buffer,
-                cid: side.cid,
-                contentType: matches[1] || 'image/jpeg',
-              });
-            }
-          }
+      for (const s of sideSpecs) {
+        const val = rawDesigns[s.key];
+        if (typeof val === 'string' && val.trim()) {
+          parseAndValidateImageDataUrl(val); // throws descriptive error on invalid type/size/blob URL
+          validatedSamples.push({ key: s.key, label: s.label, dataUrl: val });
         }
-
-        const receivedDate = new Intl.DateTimeFormat('en-IN', {
-          dateStyle: 'full',
-          timeStyle: 'medium',
-          timeZone: 'Asia/Kolkata',
-        }).format(new Date());
-
-        const emailHtml = `
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Custom T-shirt Enquiry</title>
-</head>
-<body style="margin: 0; padding: 0; background-color: #FBF3E8; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #1F1F1F; line-height: 1.5;">
-  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color: #FBF3E8; padding: 32px 16px;">
-    <tr>
-      <td align="center">
-        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width: 640px; background-color: #FFFFFF; border-radius: 20px; overflow: hidden; border: 1px solid #E6D6BD; box-shadow: 0 4px 20px rgba(0,0,0,0.05);">
-          <tr>
-            <td style="background-color: #FFFDF9; padding: 28px 32px; border-bottom: 3px solid #c2410c;">
-              <h1 style="margin: 0 0 6px 0; color: #c2410c; font-size: 24px; font-weight: 800; letter-spacing: -0.5px;">
-                Custom T-shirt Enquiry
-              </h1>
-              <p style="margin: 0; font-size: 13px; color: #7A746E;">
-                Received on: <strong>${escapeHtml(receivedDate)} (IST)</strong>
-              </p>
-            </td>
-          </tr>
-          <tr>
-            <td style="padding: 28px 32px;">
-              <h2 style="margin: 0 0 12px 0; font-size: 16px; font-weight: 700; color: #1F1F1F; text-transform: uppercase; letter-spacing: 0.5px;">
-                Customer Details
-              </h2>
-              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse: collapse; margin-bottom: 28px; background-color: #FAF6F0; border-radius: 12px; overflow: hidden; border: 1px solid #EFE6D8;">
-                <tr>
-                  <td style="padding: 10px 16px; width: 38%; font-size: 13px; font-weight: 600; color: #7A746E; border-bottom: 1px solid #EFE6D8;">Full Name</td>
-                  <td style="padding: 10px 16px; font-size: 14px; font-weight: 700; color: #1F1F1F; border-bottom: 1px solid #EFE6D8;">${escapeHtml(name)}</td>
-                </tr>
-                <tr>
-                  <td style="padding: 10px 16px; font-size: 13px; font-weight: 600; color: #7A746E; border-bottom: 1px solid #EFE6D8;">Email Address</td>
-                  <td style="padding: 10px 16px; font-size: 14px; color: #1F1F1F; border-bottom: 1px solid #EFE6D8;">
-                    <a href="mailto:${escapeHtml(email)}" style="color: #c2410c; text-decoration: none; font-weight: 600;">${escapeHtml(email)}</a>
-                  </td>
-                </tr>
-                <tr>
-                  <td style="padding: 10px 16px; font-size: 13px; font-weight: 600; color: #7A746E; border-bottom: 1px solid #EFE6D8;">Phone Number</td>
-                  <td style="padding: 10px 16px; font-size: 14px; font-weight: 600; color: #1F1F1F; border-bottom: 1px solid #EFE6D8;">${escapeHtml(phone)}</td>
-                </tr>
-                <tr>
-                  <td style="padding: 10px 16px; font-size: 13px; font-weight: 600; color: #7A746E;">Organisation / School</td>
-                  <td style="padding: 10px 16px; font-size: 14px; color: #1F1F1F;">${escapeHtml(organization) || '<em style="color:#A09890;">Not provided</em>'}</td>
-                </tr>
-              </table>
-
-              <h2 style="margin: 0 0 12px 0; font-size: 16px; font-weight: 700; color: #1F1F1F; text-transform: uppercase; letter-spacing: 0.5px;">
-                Order Details
-              </h2>
-              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse: collapse; margin-bottom: 28px; background-color: #FAF6F0; border-radius: 12px; overflow: hidden; border: 1px solid #EFE6D8;">
-                <tr>
-                  <td style="padding: 10px 16px; width: 38%; font-size: 13px; font-weight: 600; color: #7A746E; border-bottom: 1px solid #EFE6D8;">Garment Style</td>
-                  <td style="padding: 10px 16px; font-size: 14px; font-weight: 700; color: #1F1F1F; border-bottom: 1px solid #EFE6D8;">${escapeHtml(style)}</td>
-                </tr>
-                <tr>
-                  <td style="padding: 10px 16px; font-size: 13px; font-weight: 600; color: #7A746E; border-bottom: 1px solid #EFE6D8;">Quantity Required</td>
-                  <td style="padding: 10px 16px; font-size: 14px; font-weight: 700; color: #c2410c; border-bottom: 1px solid #EFE6D8;">${escapeHtml(quantity)} pcs</td>
-                </tr>
-                <tr>
-                  <td style="padding: 10px 16px; font-size: 13px; font-weight: 600; color: #7A746E; border-bottom: 1px solid #EFE6D8;">Sizes Breakdown</td>
-                  <td style="padding: 10px 16px; font-size: 14px; color: #1F1F1F; border-bottom: 1px solid #EFE6D8;">${escapeHtml(sizes) || '<em style="color:#A09890;">Not specified</em>'}</td>
-                </tr>
-                <tr>
-                  <td style="padding: 10px 16px; font-size: 13px; font-weight: 600; color: #7A746E; border-bottom: 1px solid #EFE6D8;">Colours Selection</td>
-                  <td style="padding: 10px 16px; font-size: 13px; color: #1F1F1F; border-bottom: 1px solid #EFE6D8;">
-                    <div style="display: inline-block; margin-right: 14px;">
-                      <span style="display: inline-block; width: 14px; height: 14px; border-radius: 3px; background-color: ${escapeHtml(colors.body || '#ffffff')}; border: 1px solid #D1C5B4; vertical-align: middle; margin-right: 4px;"></span>
-                      Body: <strong>${escapeHtml(colors.body || '#ffffff')}</strong>
-                    </div>
-                    <div style="display: inline-block; margin-right: 14px;">
-                      <span style="display: inline-block; width: 14px; height: 14px; border-radius: 3px; background-color: ${escapeHtml(colors.sleeves || '#ffffff')}; border: 1px solid #D1C5B4; vertical-align: middle; margin-right: 4px;"></span>
-                      Sleeves: <strong>${escapeHtml(colors.sleeves || '#ffffff')}</strong>
-                    </div>
-                    <div style="display: inline-block;">
-                      <span style="display: inline-block; width: 14px; height: 14px; border-radius: 3px; background-color: ${escapeHtml(colors.collar || '#ffffff')}; border: 1px solid #D1C5B4; vertical-align: middle; margin-right: 4px;"></span>
-                      Collar: <strong>${escapeHtml(colors.collar || '#ffffff')}</strong>
-                    </div>
-                  </td>
-                </tr>
-                <tr>
-                  <td style="padding: 10px 16px; font-size: 13px; font-weight: 600; color: #7A746E;">Additional Notes</td>
-                  <td style="padding: 10px 16px; font-size: 14px; color: #1F1F1F; white-space: pre-wrap;">${escapeHtml(notes) || '<em style="color:#A09890;">None</em>'}</td>
-                </tr>
-              </table>
-
-              <h2 style="margin: 0 0 12px 0; font-size: 16px; font-weight: 700; color: #1F1F1F; text-transform: uppercase; letter-spacing: 0.5px;">
-                Customised Design Previews
-              </h2>
-              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse: collapse;">
-                <tr>
-                  <td width="50%" align="center" style="padding: 6px;">
-                    <div style="border: 1px solid #E6D6BD; border-radius: 12px; overflow: hidden; background-color: #FFFFFF; padding: 6px;">
-                      <img src="cid:front-design" alt="Front View" width="100%" style="display: block; max-width: 260px; height: auto; border-radius: 8px;" />
-                      <div style="padding-top: 6px; font-size: 12px; font-weight: 700; color: #4A4540;">Front View</div>
-                    </div>
-                  </td>
-                  <td width="50%" align="center" style="padding: 6px;">
-                    <div style="border: 1px solid #E6D6BD; border-radius: 12px; overflow: hidden; background-color: #FFFFFF; padding: 6px;">
-                      <img src="cid:back-design" alt="Back View" width="100%" style="display: block; max-width: 260px; height: auto; border-radius: 8px;" />
-                      <div style="padding-top: 6px; font-size: 12px; font-weight: 700; color: #4A4540;">Back View</div>
-                    </div>
-                  </td>
-                </tr>
-                <tr>
-                  <td width="50%" align="center" style="padding: 6px;">
-                    <div style="border: 1px solid #E6D6BD; border-radius: 12px; overflow: hidden; background-color: #FFFFFF; padding: 6px;">
-                      <img src="cid:left-design" alt="Left Sleeve" width="100%" style="display: block; max-width: 260px; height: auto; border-radius: 8px;" />
-                      <div style="padding-top: 6px; font-size: 12px; font-weight: 700; color: #4A4540;">Left Sleeve</div>
-                    </div>
-                  </td>
-                  <td width="50%" align="center" style="padding: 6px;">
-                    <div style="border: 1px solid #E6D6BD; border-radius: 12px; overflow: hidden; background-color: #FFFFFF; padding: 6px;">
-                      <img src="cid:right-design" alt="Right Sleeve" width="100%" style="display: block; max-width: 260px; height: auto; border-radius: 8px;" />
-                      <div style="padding-top: 6px; font-size: 12px; font-weight: 700; color: #4A4540;">Right Sleeve</div>
-                    </div>
-                  </td>
-                </tr>
-              </table>
-            </td>
-          </tr>
-          <tr>
-            <td style="background-color: #FAF6F0; padding: 18px 32px; border-top: 1px solid #EFE6D8; text-align: center;">
-              <p style="margin: 0; font-size: 12px; color: #7A746E;">
-                Sent automatically by MPSS Custom Studio • Reply directly to this email to contact the customer.
-              </p>
-            </td>
-          </tr>
-        </table>
-      </td>
-    </tr>
-  </table>
-</body>
-</html>
-        `;
-
-        const transporter = nodemailer.createTransport({
-          service: 'gmail',
-          auth: {
-            user: gmailUser,
-            pass: gmailPass,
-          },
-        });
-
-        const info = await transporter.sendMail({
-          from: `"MPSS Custom Studio" <${gmailUser}>`,
-          to: 'v3412045@gmail.com',
-          replyTo: email,
-          subject: `Custom T-shirt Enquiry – ${name}`,
-          html: emailHtml,
-          attachments,
-        });
-
-        emailSent = true;
-        messageId = info.messageId;
-        console.log('[ENQUIRY] Email delivered successfully to v3412045@gmail.com (MessageID:', messageId, ')');
-      } catch (mailErr: any) {
-        console.warn('[ENQUIRY] Email delivery notification pending or failed (can update credentials later):', mailErr?.message);
       }
-    } else {
-      console.log('[ENQUIRY] Email credentials not yet configured; enquiry saved to database and download unlocked (email will be updated later).');
+
+      if (Array.isArray(body.referenceImages)) {
+        body.referenceImages.slice(0, 10).forEach((refItem: any, idx: number) => {
+          const dataUrl = typeof refItem === 'string' ? refItem : refItem?.dataUrl;
+          const label = sanitizeText(
+            typeof refItem === 'object' ? refItem?.label : '',
+            80
+          ) || `Reference Image ${idx + 1}`;
+          if (typeof dataUrl === 'string' && dataUrl.trim()) {
+            parseAndValidateImageDataUrl(dataUrl);
+            rawReferences.push({ label, dataUrl });
+          }
+        });
+      }
+    } catch (imgErr: any) {
+      return NextResponse.json(
+        { success: false, error: imgErr?.message || 'Invalid uploaded image format.' },
+        { status: 400 }
+      );
     }
 
-    // ── 6. Return Success Response ───────────────────────────────────────────
-    return NextResponse.json({
-      success: true,
-      message: 'Your enquiry has been submitted successfully! Your customised T-shirt designs are ready.',
-      inquiryId,
-      emailSent,
-      messageId,
+    // 6. Generate Enquiry ID & upload all images to persistent private storage
+    const enquiryId = `enq_${crypto.randomBytes(10).toString('hex')}`;
+    const enquiryNumber = generateEnquiryNumber();
+
+    const storedSamples: StoredEnquiryFile[] = [];
+    const storedReferences: StoredEnquiryFile[] = [];
+    const inMemoryBuffers = new Map<string, Buffer>();
+
+    for (const sample of validatedSamples) {
+      const { buffer } = parseAndValidateImageDataUrl(sample.dataUrl);
+      const saved = await saveEnquiryImageFile({
+        enquiryId,
+        kind: 'sample',
+        label: sample.label,
+        side: sample.key,
+        dataUrl: sample.dataUrl,
+      });
+      storedSamples.push(saved);
+      inMemoryBuffers.set(saved.storagePath, buffer);
+    }
+
+    for (let i = 0; i < rawReferences.length; i++) {
+      const refItem = rawReferences[i];
+      const { buffer } = parseAndValidateImageDataUrl(refItem.dataUrl);
+      const saved = await saveEnquiryImageFile({
+        enquiryId,
+        kind: 'reference',
+        label: refItem.label,
+        side: `ref_${i + 1}`,
+        dataUrl: refItem.dataUrl,
+      });
+      storedReferences.push(saved);
+      inMemoryBuffers.set(saved.storagePath, buffer);
+    }
+
+    // 7. Create persistent database record BEFORE attempting email delivery
+    const createdEnquiry = await prisma.customEnquiry.create({
+      data: {
+        id: enquiryId,
+        enquiryNumber,
+        submissionId,
+        fullName,
+        email,
+        phone,
+        organisation,
+        orderQuantity,
+        sizesBreakdown,
+        additionalNotes,
+        productDetails,
+        designConfiguration: {
+          colors,
+          colorsNames,
+          customisationSummary,
+          placedElements,
+        },
+        generatedSampleUrls: storedSamples as any,
+        referenceImageUrls: storedReferences as any,
+        enquiryStatus: 'New',
+        emailDeliveryStatus: 'Pending',
+        customerAckStatus: 'Pending',
+      },
     });
+
+    // 8. Dispatch Company Notification (TO + CC + Reply-To + attachments; no auto-reply to customer)
+    // Any email failure is logged to DB without losing the enquiry or failing website confirmation.
+    const dispatchResult = await deliverPendingEnquiryEmails(
+      createdEnquiry,
+      inMemoryBuffers
+    );
+
+    const updatedEnquiry = dispatchResult.enquiry;
+    if (updatedEnquiry.emailDeliveryStatus !== 'Sent') {
+      console.warn('[ENQUIRY EMAIL FAILED]', {
+        enquiryNumber: updatedEnquiry.enquiryNumber,
+        companyStatus: updatedEnquiry.emailDeliveryStatus,
+        companyError: updatedEnquiry.emailDeliveryError,
+      });
+    }
+
+    return NextResponse.json(
+      {
+        success: true,
+        savedToDatabase: true,
+        enquiryId: updatedEnquiry.id,
+        enquiryNumber: updatedEnquiry.enquiryNumber,
+        emailDeliveryStatus: updatedEnquiry.emailDeliveryStatus,
+        message: 'Enquiry Received!',
+      },
+      { headers: { 'Cache-Control': 'private, no-store, max-age=0' } }
+    );
   } catch (err: any) {
     console.error('[ENQUIRY API EXCEPTION]', err);
     return NextResponse.json(
       {
         success: false,
-        error: err.message || 'Failed to submit enquiry and send email. Please check server configuration.',
+        error: err?.message || 'Failed to submit enquiry. Please check server configuration.',
       },
       { status: 500 }
     );
   }
 }
-

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
   X,
   User,
@@ -14,6 +14,7 @@ import {
   AlertCircle,
   Loader2,
   Sparkles,
+  Upload,
 } from 'lucide-react';
 import { watermark } from '@/lib/watermark';
 
@@ -23,6 +24,23 @@ export interface EnquiryFormModalProps {
   style: 'Round neck' | 'Polo';
   colors: { body: string; sleeves: string; collar: string };
   colorsNames?: { body: string; sleeves: string; collar: string };
+  designSummary?: string;
+  productDetails?: {
+    category: string;
+    style: string;
+    material: string;
+  };
+  placedElements?: Array<{
+    view: string;
+    type: string;
+    text?: string;
+    font?: string;
+    color?: string;
+  }>;
+  studioReferenceImages?: Array<{
+    label: string;
+    dataUrl: string;
+  }>;
   /**
    * Existing studio render function returning clean raw data URLs for the 4 views
    */
@@ -40,6 +58,10 @@ export default function CustomStudioEnquiryModal({
   style,
   colors,
   colorsNames,
+  designSummary = '',
+  productDetails,
+  placedElements = [],
+  studioReferenceImages = [],
   onRenderRawSides,
 }: EnquiryFormModalProps) {
   const [name, setName] = useState('');
@@ -49,12 +71,31 @@ export default function CustomStudioEnquiryModal({
   const [quantity, setQuantity] = useState('');
   const [sizes, setSizes] = useState('');
   const [notes, setNotes] = useState('');
+  const [modalRefFiles, setModalRefFiles] = useState<Array<{ label: string; dataUrl: string }>>([]);
   const [honeypot, setHoneypot] = useState(''); // Anti-bot honeypot
 
   const [loading, setLoading] = useState(false);
   const [statusMessage, setStatusMessage] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
+  const [enquiryRef, setEnquiryRef] = useState<string | null>(null);
+
+  const isSubmittingRef = useRef(false);
+  const formOpenedAtRef = useRef<number>(Date.now());
+  const submissionIdRef = useRef<string>('');
+
+  useEffect(() => {
+    if (isOpen) {
+      formOpenedAtRef.current = Date.now();
+      setError(null);
+      setSuccess(false);
+      setEnquiryRef(null);
+      submissionIdRef.current =
+        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+          ? `sub_${crypto.randomUUID()}`
+          : `sub_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    }
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
@@ -73,6 +114,7 @@ export default function CustomStudioEnquiryModal({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmittingRef.current || loading || success) return;
     setError(null);
 
     // ── Client-side Validation ────────────────────────────────────────────────
@@ -102,6 +144,7 @@ export default function CustomStudioEnquiryModal({
       return;
     }
 
+    isSubmittingRef.current = true;
     setLoading(true);
     setStatusMessage('Rendering high-resolution design views...');
 
@@ -119,13 +162,18 @@ export default function CustomStudioEnquiryModal({
         watermark(rawSides.right, 1000),
       ]);
 
-      setStatusMessage('Sending your enquiry to MPSS Garments...');
+      setStatusMessage('Saving your enquiry, uploading files, and sending notification...');
 
-      // 3. POST JSON to /api/enquiry
+      const combinedReferences = [...studioReferenceImages, ...modalRefFiles].slice(0, 8);
+
+      // 3. POST JSON to /api/enquiry (server validates, stores files & DB record, sends email)
       const response = await fetch('/api/enquiry', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        cache: 'no-store',
         body: JSON.stringify({
+          submissionId: submissionIdRef.current,
+          formOpenedAt: formOpenedAtRef.current,
           name: cleanName,
           email: cleanEmail,
           phone: cleanPhone,
@@ -134,11 +182,16 @@ export default function CustomStudioEnquiryModal({
           sizes: sizes.trim(),
           notes: notes.trim(),
           style,
+          productDetails,
           colors: {
             body: colors.body,
             sleeves: colors.sleeves,
             collar: colors.collar,
           },
+          colorsNames: colorsNames || {},
+          designSummary,
+          placedElements,
+          referenceImages: combinedReferences,
           designs: {
             front: frontWm,
             back: backWm,
@@ -151,11 +204,12 @@ export default function CustomStudioEnquiryModal({
 
       const data = await response.json().catch(() => ({}));
 
-      if (!response.ok || !data.success) {
+      if (!response.ok || (!data.success && !data.savedToDatabase)) {
         throw new Error(data.error || 'Failed to submit enquiry. Please try again.');
       }
 
-      // 4. If response is OK, trigger download of the four watermarked JPGs
+      // 4. Confirmed database persistence: display confirmation & trigger watermarked downloads
+      setEnquiryRef(data.enquiryNumber || data.enquiryId || null);
       setStatusMessage('Downloading your watermarked designs...');
       setSuccess(true);
 
@@ -171,15 +225,11 @@ export default function CustomStudioEnquiryModal({
           triggerDownload(file.url, file.name);
         }, idx * 280);
       });
-
-      // Close modal automatically after brief success view or let user close
-      setTimeout(() => {
-        onClose();
-      }, 3500);
     } catch (err: any) {
       console.error('Enquiry submission error:', err);
       setError(err.message || 'Something went wrong while submitting your enquiry.');
     } finally {
+      isSubmittingRef.current = false;
       setLoading(false);
     }
   };
@@ -252,19 +302,36 @@ export default function CustomStudioEnquiryModal({
 
           {/* Success State */}
           {success ? (
-            <div className="py-6 px-4 text-center space-y-3 bg-[#F0FDF4] border border-[#BBF7D0] rounded-2xl animate-in fade-in duration-300">
+            <div className="py-6 px-5 text-center space-y-3.5 bg-[#F0FDF4] border border-[#BBF7D0] rounded-2xl animate-in fade-in duration-300">
               <div className="w-12 h-12 mx-auto rounded-full bg-emerald-100 flex items-center justify-center text-emerald-600">
                 <CheckCircle2 className="w-7 h-7" />
               </div>
-              <h3 className="text-base font-bold text-emerald-900">Enquiry Submitted Successfully!</h3>
-              <p className="text-xs text-emerald-700 max-w-md mx-auto">
-                Your customised T-shirt designs are downloading as 4 watermarked JPG files (Front, Back, Left, Right). We will review your enquiry and get back to you shortly.
+              <h3 className="text-lg font-extrabold text-emerald-950">Enquiry Received!</h3>
+              {enquiryRef && (
+                <p className="text-xs font-bold text-emerald-900 bg-emerald-100/90 inline-block px-3.5 py-1 rounded-full border border-emerald-200">
+                  Reference Number: <span className="font-mono">{enquiryRef}</span>
+                </p>
+              )}
+              <div className="text-xs sm:text-[13px] text-emerald-900/90 max-w-md mx-auto space-y-2 leading-relaxed">
+                <p className="font-semibold">Thank you for choosing us!</p>
+                <p>
+                  We have successfully received your custom design enquiry and all the details
+                  you&apos;ve submitted.
+                </p>
+                <p>
+                  Our team will review your requirements and get in touch with you shortly to
+                  discuss the next steps.
+                </p>
+                <p className="font-semibold">We look forward to working with you!</p>
+              </div>
+              <p className="text-[11px] text-emerald-700">
+                Your 4 watermarked design previews (Front, Back, Left, Right) are downloading automatically.
               </p>
-              <div className="pt-2">
+              <div className="pt-1">
                 <button
                   type="button"
                   onClick={onClose}
-                  className="px-5 py-2 rounded-full bg-[#C8452A] text-white font-bold text-xs hover:bg-[#B03820] transition-colors cursor-pointer shadow-xs"
+                  className="px-6 py-2.5 rounded-full bg-[#C8452A] text-white font-bold text-xs hover:bg-[#B03820] transition-colors cursor-pointer shadow-xs"
                 >
                   Done
                 </button>
@@ -422,6 +489,67 @@ export default function CustomStudioEnquiryModal({
                   disabled={loading}
                   className="w-full p-2.5 bg-white border border-[#E6D6BD] rounded-xl text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-[#C8452A]/20 focus:border-[#C8452A] transition-all disabled:opacity-60 resize-none"
                 />
+              </div>
+
+              {/* Optional Customer Reference Image Attachment */}
+              <div>
+                <label className="block text-xs font-bold text-[#4A4540] mb-1">
+                  Reference Image <span className="text-[#A09890] font-normal">(optional — PNG, JPG, WEBP)</span>
+                </label>
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-[#E6D6BD] hover:border-[#C8452A] text-xs font-semibold text-[#4A4540] cursor-pointer transition-colors">
+                    <Upload className="w-3.5 h-3.5 text-[#C8452A]" />
+                    <span>{modalRefFiles.length > 0 ? 'Add another image' : 'Attach image'}</span>
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      disabled={loading}
+                      hidden
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = '';
+                        if (!file) return;
+                        if (!['image/png', 'image/jpeg', 'image/jpg', 'image/webp'].includes(file.type)) {
+                          setError('Reference image must be PNG, JPG, JPEG, or WEBP.');
+                          return;
+                        }
+                        if (file.size > 5 * 1024 * 1024) {
+                          setError('Reference image must be smaller than 5 MB.');
+                          return;
+                        }
+                        const reader = new FileReader();
+                        reader.onload = () => {
+                          if (typeof reader.result === 'string') {
+                            setError(null);
+                            setModalRefFiles((prev) => [
+                              ...prev.slice(0, 2),
+                              { label: file.name, dataUrl: reader.result as string },
+                            ]);
+                          }
+                        };
+                        reader.readAsDataURL(file);
+                      }}
+                    />
+                  </label>
+                  {modalRefFiles.map((rf, idx) => (
+                    <span
+                      key={idx}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#FAF6F0] border border-[#E6D6BD] text-[11px] font-medium text-[#1F1F1F]"
+                    >
+                      <span className="max-w-[120px] truncate">{rf.label}</span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setModalRefFiles((prev) => prev.filter((_, i) => i !== idx))
+                        }
+                        className="text-[#7A746E] hover:text-[#C8452A] cursor-pointer"
+                        aria-label="Remove reference image"
+                      >
+                        &times;
+                      </button>
+                    </span>
+                  ))}
+                </div>
               </div>
 
               {/* Status Message */}

@@ -243,4 +243,42 @@ model InspectionTemplate {
   updatedAt   DateTime @updatedAt
 }
 
+// ─── Custom Design Enquiry System ──────────────────────────
+model CustomEnquiry {
+  id                  String    @id @default(cuid())
+  enquiryNumber       String    @unique @map("enquiry_number")
+  submissionId        String    @unique @map("submission_id")
+  fullName            String    @map("full_name")
+  email               String
+  phone               String
+  organisation        String    @default("")
+  orderQuantity       String    @map("order_quantity")
+  sizesBreakdown      String    @default("") @map("sizes_breakdown")
+  additionalNotes     String    @default("") @map("additional_notes")
+  productDetails      Json      @default("{}") @map("product_details")
+  designConfiguration Json      @default("{}") @map("design_configuration")
+  generatedSampleUrls Json      @default("[]") @map("generated_sample_urls")
+  referenceImageUrls  Json      @default("[]") @map("reference_image_urls")
+  enquiryStatus       String    @default("New") @map("enquiry_status")
+  emailDeliveryStatus   String    @default("Pending") @map("email_delivery_status")
+  emailDeliveryError    String    @default("") @map("email_delivery_error")
+  emailMessageId        String    @default("") @map("email_message_id")
+  emailAttempts         Int       @default(0) @map("email_attempts")
+  lastEmailAttemptAt    DateTime? @map("last_email_attempt_at")
+  customerAckStatus     String    @default("Pending") @map("customer_ack_status")
+  customerAckError      String    @default("") @map("customer_ack_error")
+  customerAckMessageId  String    @default("") @map("customer_ack_message_id")
+  customerAckAttempts   Int       @default(0) @map("customer_ack_attempts")
+  lastCustomerAckAt     DateTime? @map("last_customer_ack_at")
+  createdAt             DateTime  @default(now()) @map("created_at")
+  updatedAt             DateTime  @updatedAt @map("updated_at")
+
+  @@index([email])
+  @@index([enquiryStatus])
+  @@index([emailDeliveryStatus])
+  @@index([customerAckStatus])
+  @@index([createdAt(sort: Desc)])
+  @@map("enquiries")
+}
+
 

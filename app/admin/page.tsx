@@ -16,8 +16,10 @@ import {
   Layers,
   Search,
   ExternalLink,
-  X
+  X,
+  Mail
 } from "lucide-react";
+import EnquiriesManager from "@/components/admin/enquiries-manager";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -84,6 +86,11 @@ export default function AdminPage() {
       const token = localStorage.getItem("auth_token");
       const savedUserStr = localStorage.getItem("user");
 
+      if (!token) {
+        router.push("/admin/login");
+        return;
+      }
+
       if (savedUserStr) {
         const savedUser = JSON.parse(savedUserStr);
         if (savedUser.role !== "admin") {
@@ -100,8 +107,12 @@ export default function AdminPage() {
 
       // Fetch Analytics
       const aRes = await fetch("/api/admin/analytics", {
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
+        headers: { Authorization: `Bearer ${token}` },
       });
+      if (aRes.status === 401 || aRes.status === 403) {
+        router.push("/admin/login");
+        return;
+      }
       const aData = await aRes.json();
       if (aData.success) {
         setAnalytics(aData.data);
@@ -275,6 +286,10 @@ export default function AdminPage() {
               <TabsTrigger value="orders" className="data-[state=active]:bg-white data-[state=active]:shadow-sm">
                 <ShoppingBag className="w-4 h-4 mr-2" />
                 Orders
+              </TabsTrigger>
+              <TabsTrigger value="enquiries" className="data-[state=active]:bg-white data-[state=active]:shadow-sm">
+                <Mail className="w-4 h-4 mr-2" />
+                Custom Enquiries
               </TabsTrigger>
             </TabsList>
 
@@ -700,6 +715,10 @@ export default function AdminPage() {
                 </Table>
               </CardContent>
             </Card>
+          </TabsContent>
+          {/* TAB 4: CUSTOM ENQUIRIES */}
+          <TabsContent value="enquiries">
+            <EnquiriesManager />
           </TabsContent>
         </Tabs>
       </main>

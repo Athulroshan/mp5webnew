@@ -19,7 +19,6 @@ import {
   Check,
   Bold,
   AlertTriangle,
-  ShoppingCart,
   ShieldCheck,
 } from 'lucide-react';
 import CustomStudioEnquiryModal from './CustomStudioEnquiryModal';
@@ -1516,47 +1515,6 @@ const CustomStudio2D = forwardRef<CustomStudio2DRef, CustomStudio2DProps>(
           </div>
         </div>
 
-        {/* ── Sticky Bottom Bar ───────────────────────────────────────────── */}
-        <div className="sticky bottom-0 z-30 bg-[#FFFDF9]/95 backdrop-blur-md border-t border-[#E6D6BD] py-3.5 px-4 sm:px-8 shadow-lg">
-          <div className="max-w-7xl mx-auto flex items-center justify-between gap-4">
-            {/* Price */}
-            <div className="flex items-baseline gap-1.5">
-              <span className="text-xl sm:text-2xl font-extrabold text-[#1F1F1F]">
-                ₹{garmentPrice}
-              </span>
-              <span className="text-xs text-[#7A746E] font-medium">per piece</span>
-            </div>
-
-            {/* Size selector pills: S / M / L / XL */}
-            <div className="flex items-center gap-1.5 bg-[#FBF3E8] p-1 rounded-full border border-[#E6D6BD]">
-              {(['S', 'M', 'L', 'XL'] as const).map((sz) => (
-                <button
-                  key={sz}
-                  type="button"
-                  onClick={() => onSelectSize?.(sz)}
-                  className={`w-9 h-9 rounded-full flex items-center justify-center text-xs font-bold transition-all cursor-pointer ${
-                    selectedSize === sz
-                      ? 'bg-[#C8452A] text-white shadow-xs'
-                      : 'text-[#4A4540] hover:text-[#1F1F1F]'
-                  }`}
-                >
-                  {sz}
-                </button>
-              ))}
-            </div>
-
-            {/* Add to Cart Terracotta Pill */}
-            <button
-              type="button"
-              onClick={onAddToCart}
-              className="h-12 px-6 sm:px-8 rounded-full bg-[#C8452A] hover:bg-[#B03820] text-white font-bold text-sm shadow-sm transition-all hover:-translate-y-0.5 flex items-center gap-2 cursor-pointer active:scale-95"
-            >
-              <ShoppingCart className="w-4 h-4" />
-              <span>{addedToast ? 'Added to Cart!' : 'Add to Cart'}</span>
-            </button>
-          </div>
-        </div>
-
         {/* ── Customer Enquiry & Watermarked Designs Modal ─────────── */}
         <CustomStudioEnquiryModal
           isOpen={isEnquiryModalOpen}
@@ -1568,6 +1526,65 @@ const CustomStudio2D = forwardRef<CustomStudio2DRef, CustomStudio2DProps>(
             sleeves: colorName(c.sleeves),
             collar: colorName(c.collar),
           }}
+          designSummary={(() => {
+            const parts: string[] = [];
+            const labels: Record<View, string> = {
+              front: 'Front',
+              back: 'Back',
+              lsleeve: 'Left Sleeve',
+              rsleeve: 'Right Sleeve',
+            };
+            (['front', 'back', 'lsleeve', 'rsleeve'] as View[]).forEach((v) => {
+              const viewItems = items[`${g}:${v}`] || [];
+              if (viewItems.length > 0) {
+                const desc = viewItems
+                  .map((it) => (it.type === 'text' ? `Text("${it.text || ''}")` : 'Uploaded Logo'))
+                  .join(', ');
+                parts.push(`${labels[v]}: ${desc}`);
+              }
+            });
+            if (notes.trim()) parts.push(`Studio Notes: ${notes.trim()}`);
+            return parts.length > 0 ? parts.join(' | ') : 'Standard plain colour customisation';
+          })()}
+          productDetails={{
+            category: 'Custom Apparel T-Shirt',
+            style: g === 'polo' ? 'Polo T-Shirt' : 'Round Neck T-Shirt',
+            material:
+              g === 'polo'
+                ? '100% Cotton Pique (220 GSM)'
+                : '100% Combed Cotton (180 GSM)',
+          }}
+          placedElements={(['front', 'back', 'lsleeve', 'rsleeve'] as View[]).flatMap((v) =>
+            (items[`${g}:${v}`] || []).map((it) => ({
+              view: v,
+              type: it.type,
+              text: it.text,
+              font: it.font,
+              color: it.color,
+            }))
+          )}
+          studioReferenceImages={(() => {
+            const seen = new Set<string>();
+            const list: Array<{ label: string; dataUrl: string }> = [];
+            const labels: Record<View, string> = {
+              front: 'Front Logo',
+              back: 'Back Logo',
+              lsleeve: 'Left Sleeve Logo',
+              rsleeve: 'Right Sleeve Logo',
+            };
+            (['front', 'back', 'lsleeve', 'rsleeve'] as View[]).forEach((v) => {
+              (items[`${g}:${v}`] || []).forEach((it) => {
+                if (it.type === 'img' && it.src && it.src.startsWith('data:image/') && !seen.has(it.src)) {
+                  seen.add(it.src);
+                  list.push({ label: labels[v], dataUrl: it.src });
+                }
+              });
+            });
+            if (referenceImg && referenceImg.startsWith('data:image/') && !seen.has(referenceImg)) {
+              list.push({ label: 'Studio Reference Image', dataUrl: referenceImg });
+            }
+            return list;
+          })()}
           onRenderRawSides={handleRenderRawSides}
         />
       </div>
