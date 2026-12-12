@@ -11,6 +11,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { Search, ShoppingCart, Menu, User, ChevronRight, ChevronDown, LogOut, Inbox } from "lucide-react";
 import { useCart } from "@/lib/cart-context";
 import { useUser, getRoleDisplayLabel } from "@/lib/user-context";
+import { isAdminRole, isSuperAdminRole } from "@/lib/roles";
 import { buttonVariants } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
@@ -190,7 +191,7 @@ export default function Header() {
             {/* Logged-in User Profile Compact Avatar */}
             {user ? (
               <div className="relative group flex items-center">
-                {user.role === "admin" && (
+                {isAdminRole(user.role) && (
                   <Link
                     href="/admin/enquiries"
                     className="mr-2 px-3.5 py-2 rounded-full bg-[#C8452A] hover:bg-[#B03820] text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-xs transition-colors"
@@ -214,7 +215,9 @@ export default function Header() {
                     </div>
                   ) : (
                     <div className="w-9 h-9 rounded-full bg-[#C8452A] text-white font-bold text-xs flex items-center justify-center shrink-0 shadow-xs">
-                      {user.role === "admin"
+                      {isSuperAdminRole(user.role)
+                        ? "SA"
+                        : isAdminRole(user.role)
                         ? "A"
                         : user.role === "inspector"
                         ? "I"
@@ -234,7 +237,9 @@ export default function Header() {
                       {getRoleDisplayLabel(user)}
                     </span>
                     <span className="text-[10px] text-[#7A746E] font-medium flex items-center gap-0.5 capitalize">
-                      {user.role === "admin"
+                      {isSuperAdminRole(user.role)
+                        ? "Super Admin"
+                        : isAdminRole(user.role)
                         ? "Full Access"
                         : user.role === "inspector"
                         ? "QA Inspector"
@@ -347,7 +352,7 @@ export default function Header() {
 
                 {user ? (
                   <div className="space-y-2">
-                    {user.role === "admin" && (
+                    {isAdminRole(user.role) && (
                       <Link
                         href="/admin/enquiries"
                         onClick={() => setSheetOpen(false)}
@@ -374,7 +379,9 @@ export default function Header() {
                         </div>
                       ) : (
                         <div className="w-10 h-10 rounded-full bg-[#C8452A] text-white font-black text-sm flex items-center justify-center shrink-0 shadow-xs">
-                          {user.role === "admin"
+                          {isSuperAdminRole(user.role)
+                            ? "SA"
+                            : isAdminRole(user.role)
                             ? "A"
                             : user.role === "inspector"
                             ? "I"
@@ -393,7 +400,9 @@ export default function Header() {
                           {getRoleDisplayLabel(user)}
                         </span>
                         <span className="text-[10px] text-[#C8452A] font-semibold">
-                          {user.role === "admin"
+                          {isSuperAdminRole(user.role)
+                            ? "Super Admin • Full System Control"
+                            : isAdminRole(user.role)
                             ? "Admin • Full Access"
                             : user.role === "inspector"
                             ? "Inspector Account"

@@ -1,12 +1,14 @@
 /**
  * POST /api/auth/login
- * Authenticate user and return JWT token
+ * Authenticate Admin, Super Admin, and Inspector accounts and return versioned JWT session.
  */
 import { prisma } from "@/lib/prisma";
-import { comparePassword, signToken } from "@/lib/auth";
+import { comparePassword, hashPassword, signToken } from "@/lib/auth";
+import { isStaffRole } from "@/lib/roles";
+import { verifySupabasePasswordLogin } from "@/lib/supabase-auth-admin";
 import { NextRequest } from "next/server";
 
-// Built-in admin credentials (from env)
+// Built-in standard admin credentials (never granted SUPERADMIN role)
 const ADMIN_USERNAME = "adminmpss";
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || "Admin@123";
 const ADMIN_EMAIL = process.env.ADMIN_EMAIL || "admin@mpss.com";
@@ -14,38 +16,52 @@ const ADMIN_EMAIL = process.env.ADMIN_EMAIL || "admin@mpss.com";
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
-    const { email: identifier, password } = body;
+    const rawIdentifier = typeof body?.email === "string" ? body.email.trim() : "";
+    const password = typeof body?.password === "string" ? body.password : "";
 
-    if (!identifier || !password) {
+    if (!rawIdentifier || !password) {
       return Response.json(
         { success: false, message: "Email and password are required" },
         { status: 400 }
       );
     }
 
-    // Admin shortcut login (by username)
-    if (identifier === ADMIN_USERNAME) {
+    // Standard admin shortcut login (strictly regular 'admin' role, never 'superadmin')
+    if (rawIdentifier === ADMIN_USERNAME) {
       if (password !== ADMIN_PASSWORD) {
         return Response.json(
           { success: false, message: "Invalid credentials" },
           { status: 401 }
         );
       }
-      const token = signToken("admin");
-      const res = Response.json({
-        success: true,
-        message: "Login successful",
-        data: {
-          user: { id: "admin", name: "Administrator", email: ADMIN_EMAIL, role: "admin" },
-          token,
+      const token = signToken("admin", 1);
+      const res = Response.json(
+        {
+          success: true,
+          message: "Login successful",
+          data: {
+            user: { id: "admin", name: "Administrator", email: ADMIN_EMAIL, role: "admin" },
+            token,
+          },
         },
-      });
-      res.headers.set("Set-Cookie", `auth_token=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=604800`);
+        { headers: { "Cache-Control": "private, no-store, max-age=0" } }
+      );
+      res.headers.set(
+        "Set-Cookie",
+        `auth_token=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=604800`
+      );
       return res;
     }
 
-    // Find user by email
-    const user = await prisma.user.findUnique({ where: { email: identifier } });
+    const normalizedEmail = rawIdentifier.toLowerCase();
+
+    // Case-insensitive lookup for existing DB user
+    const user = await prisma.user.findFirst({
+      where: {
+        email: { equals: normalizedEmail, mode: "insensitive" },
+      },
+    });
+
     if (!user) {
       return Response.json(
         { success: false, message: "Invalid credentials" },
@@ -55,13 +71,13 @@ export async function POST(request: NextRequest) {
 
     if (!user.isActive) {
       return Response.json(
-        { success: false, message: "Account is deactivated" },
+        { success: false, message: "Account is deactivated. Please contact Super Admin." },
         { status: 401 }
       );
     }
 
-    // Keep login restricted to Admin and Inspector roles only
-    if (user.role !== "admin" && user.role !== "inspector") {
+    // Keep portal sign-in restricted to Super Admin, Admin, and Inspector accounts
+    if (!isStaffRole(user.role)) {
       return Response.json(
         {
           success: false,
@@ -72,8 +88,24 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Verify password
-    const valid = await comparePassword(password, user.password);
+    // Verify password against bcrypt hash first, then Supabase Auth password grant
+    let valid = false;
+    let syncedSupabaseUid = user.supabaseUid || null;
+    let syncedBcryptPassword: string | undefined;
+
+    if (user.password && user.password.startsWith("$2")) {
+      valid = await comparePassword(password, user.password);
+    }
+
+    if (!valid) {
+      const sbAuth = await verifySupabasePasswordLogin(user.email, password);
+      if (sbAuth) {
+        valid = true;
+        syncedSupabaseUid = sbAuth.uid;
+        syncedBcryptPassword = await hashPassword(password);
+      }
+    }
+
     if (!valid) {
       return Response.json(
         { success: false, message: "Invalid credentials" },
@@ -81,23 +113,39 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Update last login
-    await prisma.user.update({
+    // Update last login and sync verified Supabase credential state if applicable
+    const updated = await prisma.user.update({
       where: { id: user.id },
-      data: { lastLogin: new Date() },
-    });
-
-    const token = signToken(user.id);
-
-    const res = Response.json({
-      success: true,
-      message: "Login successful",
       data: {
-        user: { id: user.id, name: user.name, email: user.email, role: user.role },
-        token,
+        lastLogin: new Date(),
+        ...(syncedSupabaseUid ? { supabaseUid: syncedSupabaseUid, emailVerified: true } : {}),
+        ...(syncedBcryptPassword ? { password: syncedBcryptPassword } : {}),
       },
     });
-    res.headers.set("Set-Cookie", `auth_token=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=604800`);
+
+    const token = signToken(updated.id, updated.tokenVersion);
+
+    const res = Response.json(
+      {
+        success: true,
+        message: "Login successful",
+        data: {
+          user: {
+            id: updated.id,
+            name: updated.name,
+            email: updated.email,
+            role: updated.role,
+            mustChangePassword: updated.mustChangePassword,
+          },
+          token,
+        },
+      },
+      { headers: { "Cache-Control": "private, no-store, max-age=0" } }
+    );
+    res.headers.set(
+      "Set-Cookie",
+      `auth_token=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=604800`
+    );
     return res;
   } catch (error) {
     console.error("Login error:", error);

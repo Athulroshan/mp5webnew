@@ -8,7 +8,13 @@ import { Button } from "@/components/ui/button";
 import AdminNavbar from "@/components/admin/admin-navbar";
 import EnquiriesManager from "@/components/admin/enquiries-manager";
 
-export default function AdminEnquiriesShell({ adminEmail }: { adminEmail: string }) {
+export default function AdminEnquiriesShell({
+  adminEmail,
+  userRole = "admin",
+}: {
+  adminEmail: string;
+  userRole?: string;
+}) {
   const router = useRouter();
 
   const handleLogout = async () => {
@@ -23,6 +29,7 @@ export default function AdminEnquiriesShell({ adminEmail }: { adminEmail: string
       <AdminNavbar
         activeSection="enquiries"
         adminEmail={adminEmail}
+        userRole={userRole}
         onLogout={handleLogout}
       />
 

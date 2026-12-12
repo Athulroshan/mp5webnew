@@ -25,6 +25,7 @@ import {
 import CustomStudioEnquiryModal from './CustomStudioEnquiryModal';
 import { useCaptureDeterrent } from '@/hooks/useCaptureDeterrent';
 import { useUser } from '@/lib/user-context';
+import { isAdminRole } from '@/lib/roles';
 import { watermark } from '@/lib/watermark';
 import {
   buildSvgTextMarkup,
@@ -178,7 +179,7 @@ const CustomStudio2D = forwardRef<CustomStudio2DRef, CustomStudio2DProps>(
     const [isEnquiryModalOpen, setIsEnquiryModalOpen] = useState(false);
 
     const { user } = useUser();
-    const isAdmin = user?.role === 'admin';
+    const isAdmin = isAdminRole(user?.role);
 
     // Design protection: Prevent unauthorized shortcut copying within the studio (Ctrl+S, Ctrl+U, Ctrl+P)
     useEffect(() => {

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getInspectorIdentity, applyVisitorSessionCookie } from '@/lib/auth';
+import { isAdminRole } from '@/lib/roles';
 import {
   sbFindInspectionById,
   sbFindInspectionByNumber,
@@ -101,8 +102,8 @@ export async function GET(req: Request) {
       if (status && status !== 'all') {
         whereClause.status = status;
       }
-      // Non-admins can only see their own inspections. Admins can view all inspections.
-      if (user.role !== 'admin') {
+      // Non-admins can only see their own inspections. Admins & Super Admins can view all inspections.
+      if (!isAdminRole(user.role)) {
         whereClause.userId = user.id;
       }
 
@@ -118,7 +119,7 @@ export async function GET(req: Request) {
         },
       });
     } catch {
-      inspections = await sbListInspections(user.role === 'admin' ? undefined : user.id, status || undefined);
+      inspections = await sbListInspections(isAdminRole(user.role) ? undefined : user.id, status || undefined);
     }
 
     return applyVisitorSessionCookie(
@@ -186,8 +187,8 @@ export async function POST(req: Request) {
       }
 
       if (existing) {
-        // Ownership check: only the owner or admin (full access) can modify this inspection
-        if (existing.userId !== user.id && user.role !== 'admin') {
+        // Ownership check: only the owner or admin/superadmin can modify this inspection
+        if (existing.userId !== user.id && !isAdminRole(user.role)) {
           return applyVisitorSessionCookie(
             NextResponse.json(
               { error: 'Forbidden: You do not have permission to modify this inspection' },

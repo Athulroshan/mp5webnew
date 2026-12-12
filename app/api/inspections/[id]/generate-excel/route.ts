@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getInspectorIdentity, applyVisitorSessionCookie } from '@/lib/auth';
+import { isAdminRole } from '@/lib/roles';
 import { generateInspectionExcelReport } from '@/lib/excel-generator';
 import { sbFindInspectionById, sbUpdateInspection } from '@/lib/supabase-inspections';
 
@@ -40,7 +41,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     }
 
     // Ownership check: Only owner or admin (full access) can generate report
-    if (inspection.userId !== user.id && user.role !== 'admin') {
+    if (inspection.userId !== user.id && !isAdminRole(user.role)) {
       return applyVisitorSessionCookie(
         NextResponse.json(
           { error: 'Forbidden: You do not have permission to generate a report for this inspection' },

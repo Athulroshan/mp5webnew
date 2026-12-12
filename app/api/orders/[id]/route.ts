@@ -4,6 +4,7 @@
  */
 import { prisma } from "@/lib/prisma";
 import { requireAuth, requireAdmin } from "@/lib/auth";
+import { isAdminRole } from "@/lib/roles";
 import { NextRequest } from "next/server";
 
 type RouteContext = { params: Promise<{ id: string }> };
@@ -26,8 +27,8 @@ export async function GET(request: NextRequest, context: RouteContext) {
       return Response.json({ success: false, message: "Order not found" }, { status: 404 });
     }
 
-    // Users can only see their own orders (admins can see all)
-    if (order.userId !== user!.id && user!.role !== "admin") {
+    // Users can only see their own orders (admins & superadmins can see all)
+    if (order.userId !== user!.id && !isAdminRole(user!.role)) {
       return Response.json({ success: false, message: "Not authorized" }, { status: 403 });
     }
 

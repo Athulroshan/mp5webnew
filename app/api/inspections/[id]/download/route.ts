@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getInspectorIdentity, applyVisitorSessionCookie } from '@/lib/auth';
+import { isAdminRole } from '@/lib/roles';
 import { sbFindInspectionById } from '@/lib/supabase-inspections';
 import fs from 'fs';
 import path from 'path';
@@ -36,7 +37,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     }
 
     // Role check: Only owner or admin (read-only) can download report
-    if (inspection.userId !== user.id && user.role !== 'admin') {
+    if (inspection.userId !== user.id && !isAdminRole(user.role)) {
       return applyVisitorSessionCookie(
         NextResponse.json(
           { error: 'Forbidden: You do not have permission to download this inspection report' },

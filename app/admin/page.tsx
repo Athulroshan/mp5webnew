@@ -18,8 +18,10 @@ import {
   Search,
   ExternalLink,
   X,
-  Inbox
+  Inbox,
+  Users
 } from "lucide-react";
+import { isAdminRole, isSuperAdminRole } from "@/lib/roles";
 import AdminNavbar from "@/components/admin/admin-navbar";
 import EnquiriesManager from "@/components/admin/enquiries-manager";
 import { Button } from "@/components/ui/button";
@@ -86,24 +88,32 @@ export default function AdminPage() {
     setLoading(true);
     try {
       const token = localStorage.getItem("auth_token");
-      const savedUserStr = localStorage.getItem("user");
 
-      let currentUser = savedUserStr ? JSON.parse(savedUserStr) : null;
-
-      if (!token || !currentUser) {
-        const meRes = await fetch("/api/auth/me", { credentials: "include", cache: "no-store" });
-        if (!meRes.ok) {
-          router.push("/admin/login");
-          return;
-        }
-        const meJson = await meRes.json().catch(() => ({}));
-        currentUser = meJson?.data?.user;
-      }
-
-      if (!currentUser || currentUser.role !== "admin") {
+      const meRes = await fetch("/api/auth/me", {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+        credentials: "include",
+        cache: "no-store",
+      });
+      if (!meRes.ok) {
+        localStorage.removeItem("auth_token");
+        localStorage.removeItem("user");
         router.push("/admin/login");
         return;
       }
+      const meJson = await meRes.json().catch(() => ({}));
+      const currentUser = meJson?.data?.user;
+
+      if (!currentUser || !isAdminRole(currentUser.role)) {
+        localStorage.removeItem("auth_token");
+        localStorage.removeItem("user");
+        router.push("/admin/login");
+        return;
+      }
+      if (currentUser.mustChangePassword) {
+        router.push("/change-password");
+        return;
+      }
+      localStorage.setItem("user", JSON.stringify(currentUser));
       setUser(currentUser);
 
       // Fetch Products
@@ -242,7 +252,7 @@ export default function AdminPage() {
     p.category.toLowerCase().includes(searchQuery.toLowerCase())
   );
 
-  if (loading || !user || user.role !== "admin") {
+  if (loading || !user || !isAdminRole(user.role)) {
     return (
       <div className="min-h-screen bg-slate-100 flex items-center justify-center p-6">
         <div className="bg-white border border-slate-200 rounded-2xl px-6 py-5 shadow-xs text-sm font-semibold text-slate-700">
@@ -257,12 +267,42 @@ export default function AdminPage() {
       <AdminNavbar
         activeSection="dashboard"
         adminEmail={user.email || "admin@mpss.com"}
+        userRole={user.role}
         onRefresh={loadData}
         onLogout={handleLogout}
       />
 
       {/* Main Content Area */}
       <main className="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 lg:p-8 space-y-6">
+        {isSuperAdminRole(user.role) && (
+          <div className="bg-slate-900 text-white border border-slate-800 rounded-2xl p-5 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-center gap-3.5">
+              <div className="w-12 h-12 rounded-xl bg-amber-400/15 border border-amber-400/30 flex items-center justify-center text-amber-300 shrink-0">
+                <Users className="w-6 h-6" />
+              </div>
+              <div>
+                <h2 className="text-base font-bold text-white flex items-center gap-2">
+                  <span>User Management</span>
+                  <span className="px-2 py-0.5 rounded-full bg-amber-400/20 text-amber-300 text-[10px] font-extrabold uppercase tracking-wider">
+                    Super Admin Only
+                  </span>
+                </h2>
+                <p className="text-sm text-slate-300">
+                  Invite new Admin or Inspector accounts, assign or switch roles, activate or deactivate access.
+                </p>
+              </div>
+            </div>
+            <Link href="/admin/users" className="shrink-0">
+              <Button
+                size="sm"
+                className="h-10 px-5 bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold text-sm cursor-pointer shadow-xs"
+              >
+                <Users className="w-4 h-4 mr-2" />
+                Open User Management
+              </Button>
+            </Link>
+          </div>
+        )}
         {/* Quick Access Card for Non-Technical Staff */}
         <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-center gap-3.5">

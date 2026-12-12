@@ -2,26 +2,31 @@
 
 import React from "react";
 import Link from "next/link";
-import { Inbox, LayoutDashboard, LogOut, RefreshCw } from "lucide-react";
+import { Inbox, LayoutDashboard, LogOut, RefreshCw, ShieldCheck, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { isSuperAdminRole } from "@/lib/roles";
 
 interface AdminNavbarProps {
-  activeSection: "dashboard" | "enquiries";
+  activeSection: "dashboard" | "enquiries" | "users";
   adminEmail: string;
+  userRole?: string;
   onRefresh?: () => void;
   onLogout: () => void;
 }
 
 /**
- * Unified top navigation bar shown exclusively to verified ADMIN users
- * across all Admin pages (/admin and /admin/enquiries).
+ * Unified top navigation bar shown exclusively to verified ADMIN / SUPERADMIN users.
+ * User Management link is rendered exclusively for the verified SUPERADMIN account.
  */
 export default function AdminNavbar({
   activeSection,
   adminEmail,
+  userRole = "admin",
   onRefresh,
   onLogout,
 }: AdminNavbarProps) {
+  const isSuperAdmin = isSuperAdminRole(userRole);
+
   return (
     <header className="bg-slate-900 text-white border-b border-slate-800 py-3 px-4 sm:px-6 fixed top-0 left-0 right-0 z-40 shadow-md">
       <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
@@ -32,8 +37,13 @@ export default function AdminNavbar({
               M
             </div>
             <div>
-              <span className="text-base font-bold tracking-wide block leading-tight">
-                MPSS Admin
+              <span className="text-base font-bold tracking-wide flex items-center gap-2 leading-tight">
+                <span>MPSS Admin</span>
+                {isSuperAdmin && (
+                  <span className="px-2 py-0.5 rounded-full bg-amber-400/20 border border-amber-400/40 text-amber-300 text-[10px] font-extrabold uppercase tracking-wider">
+                    SUPERADMIN
+                  </span>
+                )}
               </span>
               <span className="text-xs text-slate-400 block">{adminEmail}</span>
             </div>
@@ -41,7 +51,7 @@ export default function AdminNavbar({
 
           <nav
             aria-label="Admin Navigation"
-            className="flex items-center gap-2 sm:pl-4 sm:border-l sm:border-slate-700"
+            className="flex flex-wrap items-center gap-2 sm:pl-4 sm:border-l sm:border-slate-700"
           >
             <Link href="/admin">
               <Button
@@ -72,6 +82,23 @@ export default function AdminNavbar({
                 Customer Enquiries
               </Button>
             </Link>
+
+            {isSuperAdmin && (
+              <Link href="/admin/users">
+                <Button
+                  type="button"
+                  size="sm"
+                  className={`h-10 px-4 text-sm font-bold rounded-lg cursor-pointer shadow-xs transition-colors ${
+                    activeSection === "users"
+                      ? "bg-amber-400 text-slate-950 ring-2 ring-white/80 hover:bg-amber-300"
+                      : "bg-slate-800 text-amber-300 hover:bg-slate-700 border border-amber-400/40"
+                  }`}
+                >
+                  <Users className="w-4 h-4 mr-2" />
+                  User Management
+                </Button>
+              </Link>
+            )}
           </nav>
         </div>
 

@@ -17,7 +17,14 @@ model User {
   name          String
   email         String    @unique
   password      String
-  role          String    @default("user") // "user" | "admin"
+  role          String    @default("user") // "superadmin" | "admin" | "inspector" | "user" | "public"
+  supabaseUid   String?   @unique @map("supabase_uid")
+  tokenVersion       Int       @default(1) @map("token_version")
+  mustChangePassword Boolean   @default(false) @map("must_change_password")
+  tempHandoverCipher String?   @map("temp_handover_cipher")
+  tempHandoverExpiresAt DateTime? @map("temp_handover_expires_at")
+  roleUpdatedBy      String?   @map("role_updated_by")
+  roleUpdatedAt DateTime? @map("role_updated_at")
   avatar        String    @default("")
   phone         String    @default("")
   // Address stored as JSON for flexibility
@@ -276,6 +283,24 @@ model CustomEnquiry {
   @@index([enquiryStatus])
   @@index([createdAt(sort: Desc)])
   @@map("enquiries")
+}
+
+// ─── Staff Role & Access Audit Log ─────────────────────────
+model RoleAuditLog {
+  id              String   @id @default(cuid())
+  targetUserId    String   @map("target_user_id")
+  targetEmail     String   @map("target_email")
+  action          String
+  previousRole    String   @default("") @map("previous_role")
+  newRole         String   @default("") @map("new_role")
+  changedByUserId String   @map("changed_by_user_id")
+  changedByEmail  String   @map("changed_by_email")
+  details         String   @default("")
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  @@index([targetUserId])
+  @@index([createdAt(sort: Desc)])
+  @@map("role_audit_logs")
 }
 
 

@@ -6,6 +6,7 @@
 "use client";
 
 import React, { createContext, useContext, useState, useEffect, useCallback } from "react";
+import { formatRoleTitle } from "@/lib/roles";
 
 export interface UserProfile {
   id: string;
@@ -13,6 +14,7 @@ export interface UserProfile {
   email: string;
   role: string;
   avatarUrl: string | null;
+  mustChangePassword?: boolean;
 }
 
 interface UserContextType {
@@ -41,8 +43,9 @@ function getScopedAvatar(userId: string): string | null {
 
 export function getRoleDisplayLabel(user: UserProfile | null): string {
   if (!user) return "";
-  if (user.role === "admin") return "Admin";
-  if (user.role === "inspector") return "Inspector";
+  if (user.role === "superadmin" || user.role === "admin" || user.role === "inspector") {
+    return formatRoleTitle(user.role);
+  }
   return user.name || "User";
 }
 
@@ -87,6 +90,7 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
           email: apiUser.email || "",
           role: apiUser.role || "user",
           avatarUrl: apiUser.avatar || getScopedAvatar(apiUser.id) || null,
+          mustChangePassword: Boolean(apiUser.mustChangePassword),
         };
         setUser(profile);
         if (typeof window !== "undefined") {

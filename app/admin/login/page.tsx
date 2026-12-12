@@ -7,21 +7,23 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useUser } from "@/lib/user-context";
+import { isAdminRole } from "@/lib/roles";
+import Link from "next/link";
 
 export default function AdminLoginPage() {
   const router = useRouter();
   const { refreshUser } = useUser();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [destination, setDestination] = useState<"/admin" | "/admin/enquiries">("/admin");
+  const [destination, setDestination] = useState<string>("/admin");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
   useEffect(() => {
     if (typeof window !== "undefined") {
       const param = new URLSearchParams(window.location.search).get("redirect") || "";
-      if (param.startsWith("/admin/enquiries")) {
-        setDestination("/admin/enquiries");
+      if (param.startsWith("/admin/enquiries") || param.startsWith("/admin/users")) {
+        setDestination(param);
       }
     }
   }, []);
@@ -44,7 +46,7 @@ export default function AdminLoginPage() {
         throw new Error(json.message || "Invalid login credentials");
       }
 
-      if (json.data?.user?.role !== "admin") {
+      if (!isAdminRole(json.data?.user?.role)) {
         throw new Error("Access denied: You do not have admin permissions.");
       }
 
@@ -55,7 +57,7 @@ export default function AdminLoginPage() {
       }
 
       await refreshUser();
-      router.push(destination);
+      router.push(json.data?.user?.mustChangePassword ? "/change-password" : destination);
       router.refresh();
     } catch (err: any) {
       setError(err.message || "Login failed");
@@ -107,9 +109,17 @@ export default function AdminLoginPage() {
               </div>
 
               <div className="space-y-2">
-                <label className="text-xs text-slate-700 uppercase tracking-wider">
-                  Password
-                </label>
+                <div className="flex items-center justify-between">
+                  <label className="text-xs text-slate-700 uppercase tracking-wider">
+                    Password
+                  </label>
+                  <Link
+                    href="/forgot-password"
+                    className="text-xs font-semibold text-[#C8452A] hover:underline"
+                  >
+                    Forgot Password?
+                  </Link>
+                </div>
                 <div className="relative">
                   <Lock className="w-4 h-4 absolute left-3 top-3 text-slate-400" />
                   <Input

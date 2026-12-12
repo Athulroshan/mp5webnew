@@ -13,6 +13,7 @@ import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import MLogo from "@/components/ui/m-logo";
 import { useUser } from "@/lib/user-context";
+import { isAdminRole, isInspectorRole } from "@/lib/roles";
 
 function LoginForm() {
   const router = useRouter();
@@ -62,16 +63,19 @@ function LoginForm() {
       setSuccess(true);
 
       const userRole = json.data?.user?.role;
-      const fallbackRoute =
-        userRole === "admin"
-          ? "/admin"
-          : userRole === "inspector"
-          ? "/inspections"
-          : "/products";
-      const safeRedirect =
-        redirectTarget && redirectTarget.startsWith("/")
-          ? redirectTarget
-          : fallbackRoute;
+      const mustChange = Boolean(json.data?.user?.mustChangePassword);
+      const fallbackRoute = mustChange
+        ? "/change-password"
+        : isAdminRole(userRole)
+        ? "/admin"
+        : isInspectorRole(userRole)
+        ? "/inspections"
+        : "/products";
+      const safeRedirect = mustChange
+        ? "/change-password"
+        : redirectTarget && redirectTarget.startsWith("/")
+        ? redirectTarget
+        : fallbackRoute;
 
       setTimeout(() => {
         router.push(safeRedirect);
@@ -144,9 +148,17 @@ function LoginForm() {
               </div>
 
               <div className="space-y-1.5">
-                <label className="text-xs font-bold text-[#1F1F1F] uppercase tracking-wider">
-                  Password
-                </label>
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-bold text-[#1F1F1F] uppercase tracking-wider">
+                    Password
+                  </label>
+                  <Link
+                    href="/forgot-password"
+                    className="text-xs font-semibold text-[#C8452A] hover:underline"
+                  >
+                    Forgot Password?
+                  </Link>
+                </div>
                 <div className="relative">
                   <Lock className="w-4 h-4 absolute left-3.5 top-3 text-[#7A746E]" />
                   <Input

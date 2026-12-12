@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getInspectorIdentity, applyVisitorSessionCookie } from '@/lib/auth';
+import { isAdminRole } from '@/lib/roles';
 
 export const dynamic = 'force-dynamic';
 
@@ -36,7 +37,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     }
 
     // Ownership check: Only owner or admin (full access) can finalize
-    if (inspection.userId !== user.id && user.role !== 'admin') {
+    if (inspection.userId !== user.id && !isAdminRole(user.role)) {
       return applyVisitorSessionCookie(
         NextResponse.json(
           { error: 'Forbidden: You do not have permission to finalize this inspection' },

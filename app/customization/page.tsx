@@ -7,6 +7,7 @@ import { ArrowLeft, ShoppingCart, User, LogOut } from "lucide-react";
 import CustomStudio2D, { CustomStudio2DRef, Design } from "@/components/CustomStudio2D";
 import { useCart } from "@/lib/cart-context";
 import { useUser, getRoleDisplayLabel } from "@/lib/user-context";
+import { isAdminRole } from "@/lib/roles";
 import MLogo from "@/components/ui/m-logo";
 
 export default function CustomizationPage() {
@@ -85,7 +86,7 @@ export default function CustomizationPage() {
                 className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#FBF3E8] border border-[#E6D6BD] hover:border-[#C8452A] text-xs font-bold text-[#1F1F1F] transition-colors cursor-pointer"
               >
                 <span className="w-5 h-5 rounded-full bg-[#C8452A] text-white text-[10px] font-bold flex items-center justify-center">
-                  {user.role === "admin" ? "A" : user.role === "inspector" ? "I" : "U"}
+                  {isAdminRole(user.role) ? "A" : user.role === "inspector" ? "I" : "U"}
                 </span>
                 <span className="capitalize">{getRoleDisplayLabel(user)}</span>
               </button>

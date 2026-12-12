@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getInspectorIdentity, applyVisitorSessionCookie } from '@/lib/auth';
+import { isAdminRole } from '@/lib/roles';
 import { INSPECTOR_SESSION_COOKIE } from '@/lib/session-token';
 import {
   sbFindInspectionById,
@@ -45,8 +46,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
       );
     }
 
-    // Role isolation: Only owner or admin (read-only) can view this inspection
-    if (inspection.userId !== user.id && user.role !== 'admin') {
+    // Role isolation: Only owner or admin/superadmin (read-only) can view this inspection
+    if (inspection.userId !== user.id && !isAdminRole(user.role)) {
       return applyVisitorSessionCookie(
         NextResponse.json(
           { error: 'Forbidden: You do not have permission to view this inspection' },
@@ -69,7 +70,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
         {
           inspection: {
             ...inspection,
-            isReadOnly: inspection.userId !== user.id && user.role === 'admin',
+            isReadOnly: inspection.userId !== user.id && isAdminRole(user.role),
             measurements: formattedMeasurements,
             itemsToCheck: typeof inspection.itemsToCheck === 'string' ? JSON.parse(inspection.itemsToCheck || '[]') : inspection.itemsToCheck || [],
             shipmentDetails: typeof inspection.shipmentDetails === 'string' ? JSON.parse(inspection.shipmentDetails || '{}') : inspection.shipmentDetails || {},
@@ -134,8 +135,8 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       );
     }
 
-    // Ownership check: Only the owner or admin (full access) can modify this inspection
-    if (existing.userId !== user.id && user.role !== 'admin') {
+    // Ownership check: Only the owner or admin/superadmin can modify this inspection
+    if (existing.userId !== user.id && !isAdminRole(user.role)) {
       return applyVisitorSessionCookie(
         NextResponse.json(
           { error: 'Forbidden: You do not have permission to modify this inspection' },
@@ -343,7 +344,7 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
       existing = await sbFindInspectionById(id);
     }
 
-    if (existing && existing.userId !== user.id && user.role !== 'admin') {
+    if (existing && existing.userId !== user.id && !isAdminRole(user.role)) {
       return applyVisitorSessionCookie(
         NextResponse.json(
           { error: 'Forbidden: You do not have permission to delete this inspection' },

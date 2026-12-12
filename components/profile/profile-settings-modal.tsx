@@ -13,6 +13,7 @@ import React, { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { User, Settings, CheckCircle2, Save, X, Camera, LogOut } from "lucide-react";
 import { useUser, getRoleDisplayLabel } from "@/lib/user-context";
+import { formatRoleTitle } from "@/lib/roles";
 import ImageUploadDropzone from "@/components/ui/image-upload-dropzone";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -121,7 +122,11 @@ export default function ProfileSettingsModal() {
               <div className="flex-1 min-w-0">
                 <p className="text-xs font-bold text-slate-900 truncate capitalize">{getRoleDisplayLabel(user) || name || "User"}</p>
                 <p className="text-[11px] text-slate-500 truncate capitalize">
-                  {user.role === "admin" ? "Admin (Full Access)" : user.role}
+                  {user.role === "superadmin"
+                    ? "Super Admin (Complete Access)"
+                    : user.role === "admin"
+                    ? "Admin (Full Access)"
+                    : formatRoleTitle(user.role)}
                 </p>
               </div>
               <Button

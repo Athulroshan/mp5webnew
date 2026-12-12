@@ -28,9 +28,17 @@ import {
   DialogFooter,
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
+import { useUser } from '@/lib/user-context';
 
 export default function InspectionsDashboard() {
   const router = useRouter();
+  const { user } = useUser();
+
+  useEffect(() => {
+    if (user?.mustChangePassword) {
+      router.push('/change-password');
+    }
+  }, [user, router]);
   const [inspections, setInspections] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');

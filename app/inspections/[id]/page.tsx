@@ -4,6 +4,7 @@ import { cookies } from 'next/headers';
 import Link from 'next/link';
 import { prisma } from '@/lib/prisma';
 import { verifyToken } from '@/lib/auth';
+import { isAdminRole } from '@/lib/roles';
 import { INSPECTOR_SESSION_COOKIE, verifyVisitorSession } from '@/lib/session-token';
 import { QAStepperWizard } from '@/components/inspections/qa-stepper-wizard';
 
@@ -32,9 +33,9 @@ export default async function EditInspectionPage({ params }: { params: Promise<{
       } else {
         const dbUser = await prisma.user.findUnique({
           where: { id: payload.id },
-          select: { id: true, role: true, isActive: true },
+          select: { id: true, role: true, isActive: true, tokenVersion: true },
         });
-        if (dbUser && dbUser.isActive) {
+        if (dbUser && dbUser.isActive && (payload.tv ?? 1) === dbUser.tokenVersion) {
           userRole = dbUser.role;
           userId = dbUser.id;
         }
@@ -55,9 +56,9 @@ export default async function EditInspectionPage({ params }: { params: Promise<{
     notFound();
   }
 
-  // Verify ownership: users can only open their own inspections unless admin (read-only)
+  // Verify ownership: users can only open their own inspections unless admin/superadmin (read-only)
   const isOwner = Boolean(userId && inspection.userId === userId);
-  if (!isOwner && userRole !== 'admin') {
+  if (!isOwner && !isAdminRole(userRole)) {
     return (
       <div className="min-h-screen bg-[#FBF3E8] flex items-center justify-center p-4">
         <div className="max-w-md w-full bg-white rounded-3xl p-8 border border-[#E8DAC8] shadow-sm text-center">

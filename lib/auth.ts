@@ -12,6 +12,7 @@ import {
   signVisitorSession,
   verifyVisitorSession,
 } from "@/lib/session-token";
+import { SUPERADMIN_EMAIL, isAdminRole, isSuperAdminRole } from "@/lib/roles";
 
 const JWT_SECRET = process.env.JWT_SECRET || "fallback-secret";
 const JWT_EXPIRE = process.env.JWT_EXPIRE || "7d";
@@ -35,17 +36,17 @@ export async function comparePassword(
 
 // ─── JWT utilities ────────────────────────────────────────
 
-/** Sign a JWT token for the given user id */
-export function signToken(userId: string): string {
-  return jwt.sign({ id: userId }, JWT_SECRET, {
+/** Sign a JWT token for the given user id and session tokenVersion */
+export function signToken(userId: string, tokenVersion = 1): string {
+  return jwt.sign({ id: userId, tv: tokenVersion }, JWT_SECRET, {
     expiresIn: JWT_EXPIRE as jwt.SignOptions["expiresIn"],
   });
 }
 
 /** Verify and decode a JWT token, returns the payload or null */
-export function verifyToken(token: string): { id: string } | null {
+export function verifyToken(token: string): { id: string; tv?: number } | null {
   try {
-    return jwt.verify(token, JWT_SECRET) as { id: string };
+    return jwt.verify(token, JWT_SECRET) as { id: string; tv?: number };
   } catch {
     return null;
   }
@@ -87,23 +88,38 @@ export async function getUserFromRequest(request: NextRequest | Request) {
   if (!payload) return null;
 
   // Built-in admin shortcut (matches the refer backend's admin logic)
-  if (payload.id === "admin") {
+    if (payload.id === "admin") {
     return {
       id: "admin",
       name: "Administrator",
       email: process.env.ADMIN_EMAIL || "admin@mpss.com",
       role: "admin",
       isActive: true,
+      mustChangePassword: false,
     };
   }
 
   try {
     const user = await prisma.user.findUnique({
       where: { id: payload.id },
-      select: { id: true, name: true, email: true, role: true, isActive: true },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        role: true,
+        isActive: true,
+        tokenVersion: true,
+        mustChangePassword: true,
+      },
     });
 
     if (!user || !user.isActive) return null;
+
+    // Immediately invalidate stale sessions if role changed, account deactivated, or password reset
+    if ((payload.tv ?? 1) !== user.tokenVersion) {
+      return null;
+    }
+
     return user;
   } catch (err) {
     console.error("getUserFromRequest error:", err);
@@ -208,16 +224,80 @@ export async function requireAuth(request: NextRequest | Request) {
   return { user, error: null };
 }
 
-/** Require an admin user — returns the user or a 403 Response */
+/** Require an Admin or Super Admin user — returns the user or a 403 Response */
 export async function requireAdmin(request: NextRequest | Request) {
   const { user, error } = await requireAuth(request);
   if (error) return { user: null, error };
 
-  if (user!.role !== "admin") {
+  if (user!.mustChangePassword) {
+    return {
+      user: null,
+      error: Response.json(
+        {
+          success: false,
+          code: "PASSWORD_CHANGE_REQUIRED",
+          message: "You must update your temporary password before accessing admin tools.",
+        },
+        {
+          status: 403,
+          headers: {
+            "Cache-Control": "private, no-store, max-age=0, must-revalidate",
+          },
+        }
+      ),
+    };
+  }
+
+  if (!isAdminRole(user!.role)) {
     return {
       user: null,
       error: Response.json(
         { success: false, message: "Admin access required" },
+        {
+          status: 403,
+          headers: {
+            "Cache-Control": "private, no-store, max-age=0, must-revalidate",
+          },
+        }
+      ),
+    };
+  }
+  return { user, error: null };
+}
+
+/** Require the designated SUPERADMIN account exclusively — returns user or 403 */
+export async function requireSuperAdmin(request: NextRequest | Request) {
+  const { user, error } = await requireAuth(request);
+  if (error) return { user: null, error };
+
+  if (user!.mustChangePassword) {
+    return {
+      user: null,
+      error: Response.json(
+        {
+          success: false,
+          code: "PASSWORD_CHANGE_REQUIRED",
+          message: "You must update your temporary password before continuing.",
+        },
+        {
+          status: 403,
+          headers: {
+            "Cache-Control": "private, no-store, max-age=0, must-revalidate",
+          },
+        }
+      ),
+    };
+  }
+
+  if (
+    user!.id === "admin" ||
+    !isSuperAdminRole(user!.role) ||
+    (user!.email || "").trim().toLowerCase() !== SUPERADMIN_EMAIL
+  ) {
+    return {
+      user: null,
+      error: Response.json(
+        { success: false, message: "Super Admin access required" },
         {
           status: 403,
           headers: {
