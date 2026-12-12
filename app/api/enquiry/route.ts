@@ -6,6 +6,10 @@ import {
   StoredEnquiryFile,
   parseAndValidateImageDataUrl,
 } from '@/lib/enquiry-storage';
+import {
+  validateStructuredSizePayload,
+  formatStructuredSizesSummary,
+} from '@/lib/sizing';
 
 export const dynamic = 'force-dynamic';
 
@@ -97,11 +101,46 @@ export async function POST(req: NextRequest) {
     const email = sanitizeText(body.email, 160);
     const phone = sanitizeText(body.phone, 40);
     const organisation = sanitizeText(body.organization ?? body.organisation, 160);
-    const orderQuantity = sanitizeText(
+    let orderQuantity = sanitizeText(
       body.quantity ?? body.orderQuantity ?? (body.quantity !== undefined ? String(body.quantity) : ''),
       60
     );
-    const sizesBreakdown = sanitizeText(body.sizes ?? body.sizesBreakdown, 200);
+    let sizesBreakdown = sanitizeText(body.sizes ?? body.sizesBreakdown, 200);
+    let sizeSystem = '';
+    let sizeQuantitiesPayload: Record<string, any> = {};
+
+    if (body.sizeSystem !== undefined || body.sizeQuantities !== undefined) {
+      try {
+        const structured = validateStructuredSizePayload(
+          body.sizeSystem,
+          body.sizeQuantities
+        );
+        if (structured.totalQuantity <= 0) {
+          return NextResponse.json(
+            { success: false, error: 'Please specify quantity (1–100) for at least one size.' },
+            { status: 400 }
+          );
+        }
+        sizeSystem = structured.sizeSystem;
+        sizeQuantitiesPayload = {
+          system: structured.sizeSystem,
+          systemLabel: structured.sizeSystemLabel,
+          quantities: structured.quantities,
+          totalQuantity: structured.totalQuantity,
+        };
+        orderQuantity = `${structured.totalQuantity} pcs`;
+        sizesBreakdown = formatStructuredSizesSummary(
+          structured.sizeSystem,
+          structured.quantities
+        );
+      } catch (sizeErr: any) {
+        return NextResponse.json(
+          { success: false, error: sizeErr?.message || 'Invalid size breakdown values.' },
+          { status: 400 }
+        );
+      }
+    }
+
     const additionalNotes = sanitizeText(body.notes ?? body.additionalNotes, 1500);
 
     const rawSubmissionId = sanitizeText(body.submissionId, 100);
@@ -282,6 +321,8 @@ export async function POST(req: NextRequest) {
         organisation,
         orderQuantity,
         sizesBreakdown,
+        sizeSystem,
+        sizeQuantities: sizeQuantitiesPayload,
         additionalNotes,
         internalNotes: '',
         productDetails,

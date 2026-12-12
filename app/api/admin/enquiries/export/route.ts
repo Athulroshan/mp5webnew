@@ -3,6 +3,11 @@ import ExcelJS from 'exceljs';
 import { prisma } from '@/lib/prisma';
 import { requireAdmin } from '@/lib/auth';
 import { buildEnquiryWhereFilter } from '@/lib/enquiry-query';
+import {
+  SIZE_SYSTEM_CONFIG,
+  SizeSystem,
+  formatStructuredSizesSummary,
+} from '@/lib/sizing';
 
 export const dynamic = 'force-dynamic';
 
@@ -34,6 +39,18 @@ export async function GET(req: NextRequest) {
       const cfg = (e.designConfiguration as any) || {};
       const colors = cfg.colors || {};
       const cNames = cfg.colorsNames || {};
+      const hasStructured =
+        e.sizeSystem === 'standard' || e.sizeSystem === 'inch';
+      const sizeSystemLabel = hasStructured
+        ? SIZE_SYSTEM_CONFIG[e.sizeSystem as SizeSystem].label
+        : 'Legacy / Free Text';
+      const structuredQuantities = hasStructured
+        ? formatStructuredSizesSummary(
+            e.sizeSystem,
+            e.sizeQuantities?.quantities
+          ) || e.sizesBreakdown
+        : e.sizesBreakdown;
+
       return {
         enquiryNumber: e.enquiryNumber,
         createdAt: new Intl.DateTimeFormat('en-IN', {
@@ -46,7 +63,8 @@ export async function GET(req: NextRequest) {
         phone: e.phone,
         organisation: e.organisation,
         orderQuantity: e.orderQuantity,
-        sizesBreakdown: e.sizesBreakdown,
+        sizeSystem: sizeSystemLabel,
+        sizesBreakdown: structuredQuantities,
         productStyle: `${prod.style || ''} (${prod.material || ''})`.trim(),
         colors: `Body: ${cNames.body || colors.body || ''}, Sleeves: ${cNames.sleeves || colors.sleeves || ''}, Collar: ${cNames.collar || colors.collar || ''}`,
         customisation: cfg.customisationSummary || '',
@@ -58,7 +76,7 @@ export async function GET(req: NextRequest) {
 
     if (format === 'xlsx') {
       const workbook = new ExcelJS.Workbook();
-      const sheet = workbook.addWorksheet('Custom Enquiries');
+      const sheet = workbook.addWorksheet('Enquiries');
       sheet.columns = [
         { header: 'Enquiry ID', key: 'enquiryNumber', width: 20 },
         { header: 'Submitted At (IST)', key: 'createdAt', width: 24 },
@@ -67,11 +85,12 @@ export async function GET(req: NextRequest) {
         { header: 'Phone', key: 'phone', width: 16 },
         { header: 'Organisation / School', key: 'organisation', width: 24 },
         { header: 'Order Quantity', key: 'orderQuantity', width: 16 },
-        { header: 'Sizes Breakdown', key: 'sizesBreakdown', width: 22 },
+        { header: 'Sizing System', key: 'sizeSystem', width: 24 },
+        { header: 'Sizes Breakdown', key: 'sizesBreakdown', width: 30 },
         { header: 'Product & Style', key: 'productStyle', width: 28 },
         { header: 'Colours', key: 'colors', width: 32 },
         { header: 'Customisation', key: 'customisation', width: 34 },
-        { header: 'Customer Notes', key: 'additionalNotes', width: 30 },
+        { header: 'Customer Notes', key: 'additionalNotes', width: 34 },
         { header: 'Internal Admin Notes', key: 'internalNotes', width: 30 },
         { header: 'Enquiry Status', key: 'enquiryStatus', width: 16 },
       ];
@@ -85,7 +104,7 @@ export async function GET(req: NextRequest) {
         headers: {
           'Content-Type':
             'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-          'Content-Disposition': 'attachment; filename="custom_enquiries.xlsx"',
+          'Content-Disposition': 'attachment; filename="mpss_enquiries.xlsx"',
           'Cache-Control': 'private, no-store, max-age=0, must-revalidate',
         },
       });
@@ -99,6 +118,7 @@ export async function GET(req: NextRequest) {
       'Phone',
       'Organisation / School',
       'Order Quantity',
+      'Sizing System',
       'Sizes Breakdown',
       'Product & Style',
       'Colours',
@@ -119,6 +139,7 @@ export async function GET(req: NextRequest) {
           r.phone,
           r.organisation,
           r.orderQuantity,
+          r.sizeSystem,
           r.sizesBreakdown,
           r.productStyle,
           r.colors,
@@ -136,7 +157,7 @@ export async function GET(req: NextRequest) {
       status: 200,
       headers: {
         'Content-Type': 'text/csv; charset=utf-8',
-        'Content-Disposition': 'attachment; filename="custom_enquiries.csv"',
+        'Content-Disposition': 'attachment; filename="mpss_enquiries.csv"',
         'Cache-Control': 'private, no-store, max-age=0, must-revalidate',
       },
     });

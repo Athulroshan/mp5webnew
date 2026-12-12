@@ -663,21 +663,19 @@ const CustomStudio2D = forwardRef<CustomStudio2DRef, CustomStudio2DProps>(
         }
       }
 
-      // Design Protection: Embedded diagonal repeating watermark (MPS GARMENTS)
+      // Design Protection: Embedded diagonal repeating watermark (MPSS) across shirt + surrounding canvas
       const watermarkPattern = watermarked
         ? `
-          <pattern id="wm-${targetView}" width="220" height="130" patternUnits="userSpaceOnUse" patternTransform="rotate(-25)">
-            <text x="111" y="66" text-anchor="middle" font-size="18" font-weight="900" font-family="system-ui, Arial, sans-serif" fill="#FFFFFF" fill-opacity="0.32" letter-spacing="3">MPS GARMENTS</text>
-            <text x="110" y="65" text-anchor="middle" font-size="18" font-weight="900" font-family="system-ui, Arial, sans-serif" fill="#2E2822" fill-opacity="0.4" letter-spacing="3">MPS GARMENTS</text>
+          <pattern id="wm-${targetView}" width="160" height="96" patternUnits="userSpaceOnUse" patternTransform="rotate(-30)">
+            <text x="81" y="49" text-anchor="middle" font-size="20" font-weight="900" font-family="system-ui, Arial, sans-serif" fill="#FFFFFF" fill-opacity="0.28" letter-spacing="2">MPSS</text>
+            <text x="80" y="48" text-anchor="middle" font-size="20" font-weight="900" font-family="system-ui, Arial, sans-serif" fill="#1F1F1F" fill-opacity="0.24" letter-spacing="2">MPSS</text>
           </pattern>
         `
         : '';
 
       const watermarkLayer = watermarked
         ? `
-          <g mask="url(#m-mask-${targetView})" pointer-events="none">
-            <rect width="${vA.w}" height="${vA.h}" fill="url(#wm-${targetView})" />
-          </g>
+          <rect x="${vVb[0]}" y="${vVb[1]}" width="${vVb[2]}" height="${vVb[3]}" fill="url(#wm-${targetView})" pointer-events="none" />
         `
         : '';
 
@@ -872,7 +870,7 @@ const CustomStudio2D = forwardRef<CustomStudio2DRef, CustomStudio2DProps>(
       return { front, back, left, right };
     };
 
-    // ── Download All 4 Sides (Clean for Admin, Enquiry + Watermark otherwise) ─
+    // ── Download All 4 Sides (Clean for Admin, Download Custom Design Modal otherwise) ─
     const downloadAll4Sides = async () => {
       if (isAdmin) {
         setIsDownloading(true);
@@ -1489,28 +1487,41 @@ const CustomStudio2D = forwardRef<CustomStudio2DRef, CustomStudio2DProps>(
               })}
             </div>
 
-            {/* ── Below Thumbnails: Download all 4 sides button ───────────── */}
+            {/* ── Below Thumbnails: Single Download Designs Button ───────────── */}
             <div className="mt-5 text-center">
-              <button
-                type="button"
-                onClick={downloadAll4Sides}
-                disabled={isDownloading}
-                className="h-11 px-8 rounded-full bg-[#FBF3E8] border border-[#D9C7AC] hover:border-[#C8452A] hover:bg-[#F3E6D3] text-[#1F1F1F] font-bold text-xs shadow-2xs transition-all hover:-translate-y-0.5 inline-flex items-center gap-2 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
-              >
-                <Download className="w-4 h-4 text-[#C8452A]" />
-                <span>
-                  {isDownloading
-                    ? 'Preparing downloads...'
-                    : isAdmin
-                    ? 'Download all 4 sides (Clean)'
-                    : 'Download all 4 sides'}
-                </span>
-              </button>
-              <p className="text-xs text-[#7A746E] text-center mt-2 font-normal">
-                {isAdmin
-                  ? 'Admin full access: downloads high-resolution designs without watermark.'
-                  : 'Submit an enquiry to receive watermarked design previews.'}
-              </p>
+              {isAdmin ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={downloadAll4Sides}
+                    disabled={isDownloading}
+                    className="h-11 px-8 rounded-full bg-[#FBF3E8] border border-[#D9C7AC] hover:border-[#C8452A] hover:bg-[#F3E6D3] text-[#1F1F1F] font-bold text-xs shadow-2xs transition-all hover:-translate-y-0.5 inline-flex items-center gap-2 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+                  >
+                    <Download className="w-4 h-4 text-[#C8452A]" />
+                    <span>
+                      {isDownloading ? 'Preparing downloads...' : 'Download all 4 sides (Clean)'}
+                    </span>
+                  </button>
+                  <p className="text-xs text-[#7A746E] text-center mt-2 font-normal">
+                    Admin full access: downloads high-resolution designs without watermark.
+                  </p>
+                </>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onClick={downloadAll4Sides}
+                    disabled={isDownloading}
+                    className="h-11 px-8 rounded-full bg-[#C8452A] hover:bg-[#B03820] text-white font-bold text-xs sm:text-sm shadow-xs transition-all hover:-translate-y-0.5 inline-flex items-center gap-2 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+                  >
+                    <Download className="w-4 h-4" />
+                    <span>Download Designs</span>
+                  </button>
+                  <p className="text-xs text-[#7A746E] text-center mt-2 font-normal">
+                    Download watermarked previews instantly or submit an enquiry for clean high-resolution files.
+                  </p>
+                </>
+              )}
             </div>
           </div>
         </div>

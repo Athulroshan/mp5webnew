@@ -1,7 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { requireAdmin } from '@/lib/auth';
-import { buildEnquiryWhereFilter, ENQUIRY_STATUSES } from '@/lib/enquiry-query';
+import {
+  buildEnquiryWhereFilter,
+  ENQUIRY_CATEGORIES,
+  ENQUIRY_STATUSES,
+} from '@/lib/enquiry-query';
 
 export const dynamic = 'force-dynamic';
 
@@ -12,14 +16,25 @@ export async function GET(req: NextRequest) {
   try {
     const { searchParams } = new URL(req.url);
     const where = buildEnquiryWhereFilter(searchParams);
+    const category = (searchParams.get('category') || '').trim();
+    const categoryScopeWhere =
+      category === ENQUIRY_CATEGORIES.GENERAL_CUSTOMER ||
+      category === ENQUIRY_CATEGORIES.CUSTOM_STUDIO
+        ? { enquiryCategory: category }
+        : {};
 
-    const [enquiries, groupedCounts] = await Promise.all([
+    const [enquiries, groupedStatusCounts, groupedCategoryCounts] = await Promise.all([
       prisma.customEnquiry.findMany({
         where,
         orderBy: { createdAt: 'desc' },
       }),
       prisma.customEnquiry.groupBy({
         by: ['enquiryStatus'],
+        where: categoryScopeWhere,
+        _count: { _all: true },
+      }),
+      prisma.customEnquiry.groupBy({
+        by: ['enquiryCategory'],
         _count: { _all: true },
       }),
     ]);
@@ -29,9 +44,17 @@ export async function GET(req: NextRequest) {
     for (const s of ENQUIRY_STATUSES) {
       statusCounts[s] = 0;
     }
-    for (const row of groupedCounts) {
+    for (const row of groupedStatusCounts) {
       statusCounts[row.enquiryStatus] = row._count._all;
       total += row._count._all;
+    }
+
+    const categoryCounts: Record<string, number> = {
+      [ENQUIRY_CATEGORIES.GENERAL_CUSTOMER]: 0,
+      [ENQUIRY_CATEGORIES.CUSTOM_STUDIO]: 0,
+    };
+    for (const row of groupedCategoryCounts) {
+      categoryCounts[row.enquiryCategory] = row._count._all;
     }
 
     return NextResponse.json(
@@ -41,6 +64,7 @@ export async function GET(req: NextRequest) {
         stats: {
           total,
           byStatus: statusCounts,
+          byCategory: categoryCounts,
         },
       },
       { headers: { 'Cache-Control': 'private, no-store, max-age=0, must-revalidate' } }

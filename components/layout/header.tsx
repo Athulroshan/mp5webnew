@@ -8,7 +8,7 @@
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { Search, ShoppingCart, Menu, User, ChevronRight, ChevronDown, LogOut } from "lucide-react";
+import { Search, ShoppingCart, Menu, User, ChevronRight, ChevronDown, LogOut, Inbox } from "lucide-react";
 import { useCart } from "@/lib/cart-context";
 import { useUser, getRoleDisplayLabel } from "@/lib/user-context";
 import { buttonVariants } from "@/components/ui/button";
@@ -190,6 +190,15 @@ export default function Header() {
             {/* Logged-in User Profile Compact Avatar */}
             {user ? (
               <div className="relative group flex items-center">
+                {user.role === "admin" && (
+                  <Link
+                    href="/admin/enquiries"
+                    className="mr-2 px-3.5 py-2 rounded-full bg-[#C8452A] hover:bg-[#B03820] text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-xs transition-colors"
+                  >
+                    <Inbox className="h-3.5 w-3.5" />
+                    <span>Customer Enquiries</span>
+                  </Link>
+                )}
                 <button
                   onClick={openProfileModal}
                   className="flex items-center gap-2.5 p-1.5 rounded-full bg-[#FBF3E8] hover:bg-[#F3E6D3] border border-[#E8DAC8] transition-all cursor-pointer text-left"
@@ -338,6 +347,16 @@ export default function Header() {
 
                 {user ? (
                   <div className="space-y-2">
+                    {user.role === "admin" && (
+                      <Link
+                        href="/admin/enquiries"
+                        onClick={() => setSheetOpen(false)}
+                        className="flex items-center justify-center gap-2 w-full py-2.5 rounded-full bg-[#C8452A] hover:bg-[#B03820] text-white text-xs font-bold shadow-xs transition-colors"
+                      >
+                        <Inbox className="h-4 w-4" />
+                        <span>Customer Enquiries</span>
+                      </Link>
+                    )}
                     <button
                       onClick={() => {
                         setSheetOpen(false);

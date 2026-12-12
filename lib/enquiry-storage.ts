@@ -25,6 +25,13 @@ export const ALLOWED_ENQUIRY_MIME_TYPES = [
   'image/webp',
 ] as const;
 
+export const ALLOWED_ENQUIRY_DOC_MIME_TYPES = [
+  ...ALLOWED_ENQUIRY_MIME_TYPES,
+  'application/pdf',
+  'application/msword',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+] as const;
+
 export const MAX_ENQUIRY_FILE_BYTES = 10 * 1024 * 1024; // 10 MB
 
 export interface StoredEnquiryFile {
@@ -37,18 +44,33 @@ export interface StoredEnquiryFile {
   storagePath: string; // Permanent private reference (supabase://..., blob url, or local://...)
 }
 
-function normalizeMimeAndExt(rawMime: string): { mimeType: string; ext: string } | null {
+function normalizeMimeAndExt(
+  rawMime: string,
+  allowDocuments = false
+): { mimeType: string; ext: string } | null {
   const clean = rawMime.toLowerCase().trim();
   if (clean === 'image/png') return { mimeType: 'image/png', ext: 'png' };
   if (clean === 'image/jpeg' || clean === 'image/jpg') {
     return { mimeType: 'image/jpeg', ext: 'jpg' };
   }
   if (clean === 'image/webp') return { mimeType: 'image/webp', ext: 'webp' };
+  if (allowDocuments) {
+    if (clean === 'application/pdf') return { mimeType: 'application/pdf', ext: 'pdf' };
+    if (clean === 'application/msword') return { mimeType: 'application/msword', ext: 'doc' };
+    if (
+      clean === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+    ) {
+      return {
+        mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        ext: 'docx',
+      };
+    }
+  }
   return null;
 }
 
 function matchesMagicBytes(buf: Buffer, mimeType: string): boolean {
-  if (buf.length < 12) return false;
+  if (buf.length < 8) return false;
   if (mimeType === 'image/png') {
     return buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47;
   }
@@ -57,37 +79,58 @@ function matchesMagicBytes(buf: Buffer, mimeType: string): boolean {
   }
   if (mimeType === 'image/webp') {
     return (
+      buf.length >= 12 &&
       buf.toString('ascii', 0, 4) === 'RIFF' &&
       buf.toString('ascii', 8, 12) === 'WEBP'
     );
   }
+  if (mimeType === 'application/pdf') {
+    return buf.toString('ascii', 0, 5) === '%PDF-';
+  }
+  if (mimeType === 'application/msword') {
+    // Compound File Binary Format (D0 CF 11 E0)
+    return buf[0] === 0xd0 && buf[1] === 0xcf && buf[2] === 0x11 && buf[3] === 0xe0;
+  }
+  if (mimeType === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') {
+    // OOXML ZIP header (PK..)
+    return buf[0] === 0x50 && buf[1] === 0x4b;
+  }
   return false;
 }
 
-export function parseAndValidateImageDataUrl(
-  dataUrl: string
+export function parseAndValidateAttachmentDataUrl(
+  dataUrl: string,
+  allowDocuments = false
 ): { buffer: Buffer; mimeType: string; ext: string } {
   if (typeof dataUrl !== 'string' || dataUrl.startsWith('blob:')) {
-    throw new Error('Invalid image format: temporary browser blob URLs are not permitted.');
+    throw new Error('Invalid file format: temporary browser blob URLs are not permitted.');
   }
 
-  const matches = dataUrl.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,([A-Za-z0-9+/=]+)$/);
+  const matches = dataUrl.match(/^data:([a-zA-Z0-9.+/-]+);base64,([A-Za-z0-9+/=]+)$/);
   if (!matches) {
-    throw new Error('Invalid image payload. Must be a base64 PNG, JPG, JPEG, or WEBP data URL.');
+    throw new Error(
+      allowDocuments
+        ? 'Invalid file payload. Supported formats: PNG, JPG, JPEG, WEBP, PDF, DOC, DOCX.'
+        : 'Invalid image payload. Must be a base64 PNG, JPG, JPEG, or WEBP data URL.'
+    );
   }
 
-  const normalized = normalizeMimeAndExt(matches[1]);
+  const normalized = normalizeMimeAndExt(matches[1], allowDocuments);
   if (!normalized) {
-    throw new Error(`Unsupported image type "${matches[1]}". Allowed formats: PNG, JPG, JPEG, WEBP.`);
+    throw new Error(
+      allowDocuments
+        ? `Unsupported file type "${matches[1]}". Allowed formats: PNG, JPG, JPEG, WEBP, PDF, DOC, DOCX.`
+        : `Unsupported image type "${matches[1]}". Allowed formats: PNG, JPG, JPEG, WEBP.`
+    );
   }
 
   const buffer = Buffer.from(matches[2], 'base64');
   if (buffer.length === 0) {
-    throw new Error('Uploaded image file is empty.');
+    throw new Error('Uploaded file is empty.');
   }
   if (buffer.length > MAX_ENQUIRY_FILE_BYTES) {
     throw new Error(
-      `Image file size (${(buffer.length / (1024 * 1024)).toFixed(2)} MB) exceeds the 10 MB limit.`
+      `File size (${(buffer.length / (1024 * 1024)).toFixed(2)} MB) exceeds the 10 MB limit.`
     );
   }
 
@@ -96,6 +139,12 @@ export function parseAndValidateImageDataUrl(
   }
 
   return { buffer, mimeType: normalized.mimeType, ext: normalized.ext };
+}
+
+export function parseAndValidateImageDataUrl(
+  dataUrl: string
+): { buffer: Buffer; mimeType: string; ext: string } {
+  return parseAndValidateAttachmentDataUrl(dataUrl, false);
 }
 
 function getLocalStorageRoot(): string {
@@ -108,9 +157,10 @@ export async function saveEnquiryImageFile(params: {
   label: string;
   side?: string;
   dataUrl: string;
+  allowDocuments?: boolean;
 }): Promise<StoredEnquiryFile> {
-  const { enquiryId, kind, label, side, dataUrl } = params;
-  const { buffer, mimeType, ext } = parseAndValidateImageDataUrl(dataUrl);
+  const { enquiryId, kind, label, side, dataUrl, allowDocuments = false } = params;
+  const { buffer, mimeType, ext } = parseAndValidateAttachmentDataUrl(dataUrl, allowDocuments);
 
   const safePrefix = (side || kind).replace(/[^a-zA-Z0-9_-]/g, '_').toLowerCase();
   const uniqueSuffix = `${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
@@ -271,7 +321,17 @@ export async function readEnquiryImageBuffer(
     }
     const ext = path.extname(fullPath).toLowerCase();
     const contentType =
-      ext === '.png' ? 'image/png' : ext === '.webp' ? 'image/webp' : 'image/jpeg';
+      ext === '.png'
+        ? 'image/png'
+        : ext === '.webp'
+        ? 'image/webp'
+        : ext === '.pdf'
+        ? 'application/pdf'
+        : ext === '.doc'
+        ? 'application/msword'
+        : ext === '.docx'
+        ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+        : 'image/jpeg';
     return {
       buffer: fs.readFileSync(fullPath),
       contentType,

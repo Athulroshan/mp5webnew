@@ -63,7 +63,11 @@ function LoginForm() {
 
       const userRole = json.data?.user?.role;
       const fallbackRoute =
-        userRole === "inspector" ? "/inspections" : "/products";
+        userRole === "admin"
+          ? "/admin"
+          : userRole === "inspector"
+          ? "/inspections"
+          : "/products";
       const safeRedirect =
         redirectTarget && redirectTarget.startsWith("/")
           ? redirectTarget

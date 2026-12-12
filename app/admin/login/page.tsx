@@ -1,8 +1,8 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
-import { ShieldCheck, Lock, Mail, ArrowRight, AlertCircle } from "lucide-react";
+import { ShieldCheck, Lock, Mail, ArrowRight, AlertCircle, LayoutDashboard, Inbox } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -13,8 +13,18 @@ export default function AdminLoginPage() {
   const { refreshUser } = useUser();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [destination, setDestination] = useState<"/admin" | "/admin/enquiries">("/admin");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      const param = new URLSearchParams(window.location.search).get("redirect") || "";
+      if (param.startsWith("/admin/enquiries")) {
+        setDestination("/admin/enquiries");
+      }
+    }
+  }, []);
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -45,14 +55,7 @@ export default function AdminLoginPage() {
       }
 
       await refreshUser();
-      let target = "/admin";
-      if (typeof window !== "undefined") {
-        const param = new URLSearchParams(window.location.search).get("redirect") || "";
-        if (param.startsWith("/admin")) {
-          target = param;
-        }
-      }
-      router.push(target);
+      router.push(destination);
       router.refresh();
     } catch (err: any) {
       setError(err.message || "Login failed");
@@ -117,6 +120,39 @@ export default function AdminLoginPage() {
                     placeholder="Enter password"
                     className="pl-9"
                   />
+                </div>
+              </div>
+
+              {/* Destination Preference */}
+              <div className="space-y-2 pt-1">
+                <label className="text-xs font-bold text-slate-700 uppercase tracking-wider block">
+                  Open After Sign In
+                </label>
+                <div className="grid grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setDestination("/admin")}
+                    className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg border text-sm font-semibold transition-all cursor-pointer ${
+                      destination === "/admin"
+                        ? "bg-slate-900 text-white border-slate-900 shadow-xs"
+                        : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
+                    }`}
+                  >
+                    <LayoutDashboard className="w-4 h-4" />
+                    <span>Dashboard</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDestination("/admin/enquiries")}
+                    className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg border text-sm font-semibold transition-all cursor-pointer ${
+                      destination === "/admin/enquiries"
+                        ? "bg-[#C8452A] text-white border-[#C8452A] shadow-xs"
+                        : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
+                    }`}
+                  >
+                    <Inbox className="w-4 h-4" />
+                    <span>Customer Enquiries</span>
+                  </button>
                 </div>
               </div>
 

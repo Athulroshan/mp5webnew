@@ -20,6 +20,7 @@ import {
   X,
   Inbox
 } from "lucide-react";
+import AdminNavbar from "@/components/admin/admin-navbar";
 import EnquiriesManager from "@/components/admin/enquiries-manager";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
@@ -87,30 +88,37 @@ export default function AdminPage() {
       const token = localStorage.getItem("auth_token");
       const savedUserStr = localStorage.getItem("user");
 
-      if (!token) {
-        router.push("/admin/login");
-        return;
-      }
+      let currentUser = savedUserStr ? JSON.parse(savedUserStr) : null;
 
-      if (savedUserStr) {
-        const savedUser = JSON.parse(savedUserStr);
-        if (savedUser.role !== "admin") {
+      if (!token || !currentUser) {
+        const meRes = await fetch("/api/auth/me", { credentials: "include", cache: "no-store" });
+        if (!meRes.ok) {
           router.push("/admin/login");
           return;
         }
-        setUser(savedUser);
+        const meJson = await meRes.json().catch(() => ({}));
+        currentUser = meJson?.data?.user;
       }
+
+      if (!currentUser || currentUser.role !== "admin") {
+        router.push("/admin/login");
+        return;
+      }
+      setUser(currentUser);
 
       // Fetch Products
       const pRes = await fetch("/api/products?limit=100");
       const pData = await pRes.json();
       if (pData.success) setProducts(pData.data.products);
 
-      // Fetch Analytics
+      // Fetch Analytics (checks token + HttpOnly cookie)
       const aRes = await fetch("/api/admin/analytics", {
-        headers: { Authorization: `Bearer ${token}` },
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+        credentials: "include",
       });
       if (aRes.status === 401 || aRes.status === 403) {
+        localStorage.removeItem("auth_token");
+        localStorage.removeItem("user");
         router.push("/admin/login");
         return;
       }
@@ -234,56 +242,53 @@ export default function AdminPage() {
     p.category.toLowerCase().includes(searchQuery.toLowerCase())
   );
 
+  if (loading || !user || user.role !== "admin") {
+    return (
+      <div className="min-h-screen bg-slate-100 flex items-center justify-center p-6">
+        <div className="bg-white border border-slate-200 rounded-2xl px-6 py-5 shadow-xs text-sm font-semibold text-slate-700">
+          Verifying administrator access...
+        </div>
+      </div>
+    );
+  }
+
   return (
-    <div className="min-h-screen bg-slate-100 flex flex-col pt-20">
-      {/* Admin Top Navbar */}
-      <header className="bg-slate-900 text-white border-b border-slate-800 py-4 px-6 fixed top-0 left-0 right-0 z-40 flex justify-between items-center shadow-md">
-        <div className="flex items-center gap-3">
-          <div className="w-9 h-9 bg-emerald-500 rounded-lg flex items-center justify-center text-slate-950">
-            M
-          </div>
-          <div>
-            <h1 className="text-base tracking-wide">MPSS Admin Dashboard</h1>
-            <p className="text-[11px] text-slate-400">Authenticated: {user?.email || "admin@mpss.com"}</p>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-3">
-          <Link href="/admin/enquiries">
-            <Button
-              variant="outline"
-              size="sm"
-              className="border-slate-700 text-slate-200 hover:bg-slate-800 hover:text-white"
-            >
-              <Inbox className="w-3.5 h-3.5 mr-1.5" />
-              Enquiries Console
-            </Button>
-          </Link>
-
-          <Button
-            onClick={loadData}
-            variant="outline"
-            size="sm"
-            className="border-slate-700 text-slate-300 hover:bg-slate-800 hover:text-white"
-          >
-            <RefreshCw className="w-3.5 h-3.5 mr-1" />
-            Refresh
-          </Button>
-
-          <Button
-            onClick={handleLogout}
-            variant="destructive"
-            size="sm"
-            className="bg-red-600 hover:bg-red-700 text-white flex items-center gap-1.5"
-          >
-            <LogOut className="w-3.5 h-3.5" />
-            Logout
-          </Button>
-        </div>
-      </header>
+    <div className="min-h-screen bg-slate-100 flex flex-col pt-24 sm:pt-20">
+      <AdminNavbar
+        activeSection="dashboard"
+        adminEmail={user.email || "admin@mpss.com"}
+        onRefresh={loadData}
+        onLogout={handleLogout}
+      />
 
       {/* Main Content Area */}
       <main className="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 lg:p-8 space-y-6">
+        {/* Quick Access Card for Non-Technical Staff */}
+        <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-center gap-3.5">
+            <div className="w-12 h-12 rounded-xl bg-[#C8452A]/10 border border-[#C8452A]/20 flex items-center justify-center text-[#C8452A] shrink-0">
+              <Inbox className="w-6 h-6" />
+            </div>
+            <div>
+              <h2 className="text-base font-bold text-slate-900">
+                Customer Enquiries
+              </h2>
+              <p className="text-sm text-slate-600">
+                Review incoming T-shirt requests, check customer pictures, update status, and save staff notes.
+              </p>
+            </div>
+          </div>
+          <Link href="/admin/enquiries" className="shrink-0">
+            <Button
+              size="sm"
+              className="h-10 px-5 bg-[#C8452A] hover:bg-[#B03820] text-white font-bold text-sm cursor-pointer shadow-xs"
+            >
+              <Inbox className="w-4 h-4 mr-2" />
+              Open Customer Enquiries
+            </Button>
+          </Link>
+        </div>
+
         <Tabs defaultValue="products" className="space-y-6">
           <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-white p-3 rounded-xl border border-slate-200 shadow-sm">
             <TabsList className="bg-slate-100 p-1 rounded-lg">

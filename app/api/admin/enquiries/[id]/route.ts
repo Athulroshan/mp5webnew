@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { requireAdmin } from '@/lib/auth';
-import { ENQUIRY_STATUSES } from '@/lib/enquiry-query';
+import { CUSTOMER_ENQUIRY_TYPES, ENQUIRY_STATUSES } from '@/lib/enquiry-query';
 
 export const dynamic = 'force-dynamic';
 
@@ -127,7 +127,26 @@ export async function PATCH(
     }
 
     if (body.additionalNotes !== undefined) {
-      updateData.additionalNotes = sanitizeField(body.additionalNotes, 1500);
+      updateData.additionalNotes = sanitizeField(body.additionalNotes, 3000);
+    }
+
+    if (body.enquiryType !== undefined) {
+      const et = sanitizeField(body.enquiryType, 60);
+      if (et && !CUSTOMER_ENQUIRY_TYPES.includes(et as any)) {
+        return NextResponse.json(
+          { success: false, error: 'Invalid Enquiry Type value.' },
+          { status: 400 }
+        );
+      }
+      updateData.enquiryType = et;
+    }
+
+    if (body.productOrService !== undefined) {
+      updateData.productOrService = sanitizeField(body.productOrService, 160);
+    }
+
+    if (body.subject !== undefined) {
+      updateData.subject = sanitizeField(body.subject, 200);
     }
 
     if (Object.keys(updateData).length === 0) {
