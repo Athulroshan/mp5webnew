@@ -18,6 +18,9 @@ import {
   Mail,
   Sparkles,
   ZoomIn,
+  X,
+  Shirt,
+  FileText,
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -56,6 +59,90 @@ const STATUS_BADGE_STYLES: Record<string, string> = {
   Rejected: "bg-red-100 text-red-800 border-red-300",
 };
 
+const COLOR_PARTS = [
+  { key: "body", label: "Body Colour" },
+  { key: "sleeves", label: "Sleeve Colour" },
+  { key: "collar", label: "Collar Colour" },
+] as const;
+
+function EnquiryAssetCard({
+  file,
+  enquiryId,
+  onPreview,
+  getFileUrl,
+  showFilename = false,
+}: {
+  file: any;
+  enquiryId: string;
+  onPreview: (img: { src: string; label: string; downloadUrl: string; filename?: string }) => void;
+  getFileUrl: (enquiryId: string, storagePath: string, download?: boolean) => string;
+  showFilename?: boolean;
+}) {
+  const viewUrl = getFileUrl(enquiryId, file.storagePath, false);
+  const dlUrl = getFileUrl(enquiryId, file.storagePath, true);
+  const title = file.label || file.filename || "Design File";
+
+  return (
+    <div className="border border-[#E6D6BD] rounded-2xl p-3 bg-[#FAF6F0]/65 flex flex-col justify-between gap-3 transition-shadow hover:shadow-xs">
+      <button
+        type="button"
+        onClick={() =>
+          onPreview({
+            src: viewUrl,
+            label: title,
+            downloadUrl: dlUrl,
+            filename: file.filename,
+          })
+        }
+        className="cursor-pointer block w-full overflow-hidden rounded-xl border border-[#E6D6BD] bg-white relative group"
+        title="Click to preview larger"
+      >
+        <img
+          src={viewUrl}
+          alt={title}
+          className="w-full h-44 object-contain p-2 group-hover:scale-105 transition-transform"
+        />
+        <span className="absolute bottom-2 right-2 bg-black/65 text-white rounded-full p-1.5 shadow-xs">
+          <ZoomIn className="w-3.5 h-3.5" />
+        </span>
+      </button>
+      <div className="space-y-2 min-w-0">
+        <div className="min-w-0 text-center">
+          <p className="font-bold text-xs sm:text-sm text-[#1F1F1F] truncate">{title}</p>
+          {showFilename && file.filename && (
+            <p className="text-[11px] text-[#7A746E] truncate mt-0.5">{file.filename}</p>
+          )}
+        </div>
+        <div className="grid grid-cols-2 gap-1.5">
+          <button
+            type="button"
+            onClick={() =>
+              onPreview({
+                src: viewUrl,
+                label: title,
+                downloadUrl: dlUrl,
+                filename: file.filename,
+              })
+            }
+            className="py-1.5 px-2 rounded-lg bg-white border border-slate-300 hover:border-[#1F1F1F] text-xs font-semibold text-[#1F1F1F] flex items-center justify-center gap-1 cursor-pointer transition-colors"
+          >
+            <Eye className="w-3.5 h-3.5" />
+            <span>Preview</span>
+          </button>
+          <a
+            href={dlUrl}
+            download={file.filename}
+            className="py-1.5 px-2 rounded-lg bg-white border border-[#E6D6BD] hover:border-[#C8452A] text-xs font-bold text-[#C8452A] flex items-center justify-center gap-1 transition-colors"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>Download</span>
+          </a>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function EnquiriesManager() {
   const [enquiries, setEnquiries] = useState<any[]>([]);
   const [stats, setStats] = useState<EnquiryStats>({
@@ -71,7 +158,12 @@ export default function EnquiriesManager() {
   const [dateTo, setDateTo] = useState("");
 
   const [selectedEnquiry, setSelectedEnquiry] = useState<any | null>(null);
-  const [previewImage, setPreviewImage] = useState<{ src: string; label: string } | null>(null);
+  const [previewImage, setPreviewImage] = useState<{
+    src: string;
+    label: string;
+    downloadUrl?: string;
+    filename?: string;
+  } | null>(null);
 
   const [updatingId, setUpdatingId] = useState<string | null>(null);
   const [savingDetail, setSavingDetail] = useState(false);
@@ -580,400 +672,503 @@ export default function EnquiriesManager() {
         open={Boolean(selectedEnquiry)}
         onOpenChange={(open) => !open && setSelectedEnquiry(null)}
       >
-        <DialogContent className="max-w-4xl max-h-[92vh] overflow-y-auto bg-white">
+        <DialogContent
+          showCloseButton={false}
+          className="w-[calc(100vw-1rem)] sm:w-[calc(100vw-2.5rem)] max-w-5xl sm:max-w-5xl max-h-[92vh] overflow-y-auto overflow-x-hidden bg-[#FAF6F0] border-[#E6D6BD] p-0 shadow-2xl"
+        >
           {selectedEnquiry && (
             <>
-              <DialogHeader className="border-b pb-4">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <DialogTitle className="text-xl font-extrabold flex flex-wrap items-center gap-2.5 text-slate-900">
-                      <span>{selectedEnquiry.fullName}</span>
+              {/* A. Enquiry Header */}
+              <DialogHeader className="sticky top-0 z-20 bg-[#FFFDF9] border-b border-[#E6D6BD] px-4 py-4 sm:px-6 sm:py-5">
+                <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                  <div className="min-w-0 space-y-1.5">
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <DialogTitle className="text-xl sm:text-2xl font-extrabold text-[#1F1F1F] break-words">
+                        {selectedEnquiry.fullName}
+                      </DialogTitle>
                       {statusBadge(selectedEnquiry.enquiryStatus)}
-                    </DialogTitle>
-                    <DialogDescription className="text-sm text-slate-600 mt-1">
-                      Reference: <strong className="font-mono text-slate-900">{selectedEnquiry.enquiryNumber}</strong> &bull; Received: {formatReadableDate(selectedEnquiry.createdAt)}
+                    </div>
+                    <DialogDescription className="text-xs sm:text-sm text-[#5A534C] flex flex-wrap items-center gap-x-3 gap-y-1">
+                      <span className="inline-flex items-center gap-1.5">
+                        <span>Ref ID:</span>
+                        <strong className="font-mono text-[#1F1F1F] bg-[#F3E6D3] px-2 py-0.5 rounded-md border border-[#E6D6BD]">
+                          {selectedEnquiry.enquiryNumber}
+                        </strong>
+                      </span>
+                      <span className="hidden sm:inline text-[#C8B9A6]">&bull;</span>
+                      <span>Received: {formatReadableDate(selectedEnquiry.createdAt)}</span>
                     </DialogDescription>
                   </div>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => setEditMode((v) => !v)}
-                    className="h-9 px-3.5 text-sm font-semibold cursor-pointer"
-                  >
-                    <Pencil className="w-4 h-4 mr-1.5" />
-                    {editMode ? "Cancel Editing" : "Edit Customer Info"}
-                  </Button>
+
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => setEditMode((v) => !v)}
+                      className="h-9 px-3.5 text-xs sm:text-sm font-semibold bg-white border-[#DFCBB2] hover:border-[#C8452A] text-[#1F1F1F] cursor-pointer"
+                    >
+                      <Pencil className="w-3.5 h-3.5 mr-1.5 text-[#C8452A]" />
+                      {editMode ? "Cancel Editing" : "Edit Customer Info"}
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => setSelectedEnquiry(null)}
+                      aria-label="Close enquiry details"
+                      className="h-9 px-3 text-xs sm:text-sm font-semibold bg-white border-[#DFCBB2] hover:bg-[#F7EFE3] text-[#4A4540] cursor-pointer"
+                    >
+                      <X className="w-4 h-4 mr-1" />
+                      Close
+                    </Button>
+                  </div>
                 </div>
               </DialogHeader>
 
-              <form onSubmit={handleSaveDetailChanges} className="space-y-6 pt-3 text-sm">
+              <form onSubmit={handleSaveDetailChanges} className="p-4 sm:p-6 space-y-5 text-sm">
                 {saveNotice && (
-                  <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-emerald-900 flex items-center gap-2 font-bold text-sm">
+                  <div className="p-3.5 bg-emerald-50 border border-emerald-200 rounded-xl text-emerald-900 flex items-center gap-2.5 font-bold text-sm shadow-2xs">
                     <CheckCircle2 className="w-5 h-5 shrink-0 text-emerald-600" />
                     <span>{saveNotice}</span>
                   </div>
                 )}
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                  {/* Left: Customer Contact & Order Information */}
-                  <div className="p-4 sm:p-5 bg-slate-50 border border-slate-200 rounded-2xl space-y-3">
-                    <h4 className="font-extrabold text-slate-900 text-base">
-                      Customer &amp; Order Information
-                    </h4>
+                {/* B & C: Structured Responsive Top Grid */}
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+                  {/* B. Customer & Order Information */}
+                  <section className="lg:col-span-7 bg-white border border-[#E6D6BD] rounded-2xl p-5 sm:p-6 shadow-xs space-y-5 min-w-0">
+                    <div className="flex items-center justify-between gap-2 pb-3 border-b border-[#F3EAE0]">
+                      <h4 className="font-extrabold text-[#1F1F1F] text-base sm:text-lg">
+                        Customer &amp; Order Information
+                      </h4>
+                      {editMode && (
+                        <span className="text-xs font-bold text-[#C8452A] bg-[#C8452A]/10 px-2.5 py-0.5 rounded-full">
+                          Editing Mode
+                        </span>
+                      )}
+                    </div>
 
                     {editMode ? (
-                      <div className="space-y-3">
-                        <div>
-                          <label className="text-xs font-bold text-slate-700">Customer Name</label>
-                          <Input
-                            required
-                            value={editForm.fullName}
-                            onChange={(e) => setEditForm({ ...editForm, fullName: e.target.value })}
-                            className="h-10 text-sm bg-white mt-1"
-                          />
-                        </div>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <div className="space-y-4">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                           <div>
-                            <label className="text-xs font-bold text-slate-700">Email Address</label>
+                            <label className="text-xs font-bold text-[#4A4540]">Customer Name</label>
+                            <Input
+                              required
+                              value={editForm.fullName}
+                              onChange={(e) => setEditForm({ ...editForm, fullName: e.target.value })}
+                              className="h-10 text-sm bg-white border-[#DFCBB2] mt-1"
+                            />
+                          </div>
+                          <div>
+                            <label className="text-xs font-bold text-[#4A4540]">Phone Number</label>
+                            <Input
+                              required
+                              value={editForm.phone}
+                              onChange={(e) => setEditForm({ ...editForm, phone: e.target.value })}
+                              className="h-10 text-sm bg-white border-[#DFCBB2] mt-1"
+                            />
+                          </div>
+                          <div>
+                            <label className="text-xs font-bold text-[#4A4540]">Email Address</label>
                             <Input
                               required
                               type="email"
                               value={editForm.email}
                               onChange={(e) => setEditForm({ ...editForm, email: e.target.value })}
-                              className="h-10 text-sm bg-white mt-1"
+                              className="h-10 text-sm bg-white border-[#DFCBB2] mt-1"
                             />
                           </div>
                           <div>
-                            <label className="text-xs font-bold text-slate-700">Phone Number</label>
-                            <Input
-                              required
-                              value={editForm.phone}
-                              onChange={(e) => setEditForm({ ...editForm, phone: e.target.value })}
-                              className="h-10 text-sm bg-white mt-1"
-                            />
-                          </div>
-                        </div>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                          <div>
-                            <label className="text-xs font-bold text-slate-700">Company / School</label>
+                            <label className="text-xs font-bold text-[#4A4540]">Company / School</label>
                             <Input
                               value={editForm.organisation}
                               onChange={(e) => setEditForm({ ...editForm, organisation: e.target.value })}
-                              className="h-10 text-sm bg-white mt-1"
+                              className="h-10 text-sm bg-white border-[#DFCBB2] mt-1"
                             />
                           </div>
                           <div>
-                            <label className="text-xs font-bold text-slate-700">Order Quantity</label>
+                            <label className="text-xs font-bold text-[#4A4540]">Order Quantity</label>
                             <Input
                               required
                               value={editForm.orderQuantity}
                               onChange={(e) => setEditForm({ ...editForm, orderQuantity: e.target.value })}
-                              className="h-10 text-sm bg-white mt-1"
+                              className="h-10 text-sm bg-white border-[#DFCBB2] mt-1"
+                            />
+                          </div>
+                          <div>
+                            <label className="text-xs font-bold text-[#4A4540]">Sizes Needed</label>
+                            <Input
+                              value={editForm.sizesBreakdown}
+                              onChange={(e) => setEditForm({ ...editForm, sizesBreakdown: e.target.value })}
+                              className="h-10 text-sm bg-white border-[#DFCBB2] mt-1"
                             />
                           </div>
                         </div>
+
                         <div>
-                          <label className="text-xs font-bold text-slate-700">Sizes Needed</label>
-                          <Input
-                            value={editForm.sizesBreakdown}
-                            onChange={(e) => setEditForm({ ...editForm, sizesBreakdown: e.target.value })}
-                            className="h-10 text-sm bg-white mt-1"
-                          />
-                        </div>
-                        <div>
-                          <label className="text-xs font-bold text-slate-700">Customer Message / Notes</label>
+                          <label className="text-xs font-bold text-[#4A4540]">
+                            Customer Message / Requirements
+                          </label>
                           <Textarea
                             rows={3}
                             value={editForm.additionalNotes}
                             onChange={(e) => setEditForm({ ...editForm, additionalNotes: e.target.value })}
-                            className="text-sm bg-white mt-1"
+                            className="text-sm bg-white border-[#DFCBB2] mt-1"
                           />
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2.5 pt-1">
+                          <Button
+                            type="submit"
+                            disabled={savingDetail}
+                            className="h-10 px-4 bg-[#C8452A] hover:bg-[#B03820] text-white font-bold text-sm cursor-pointer"
+                          >
+                            <Save className="w-4 h-4 mr-1.5" />
+                            {savingDetail ? "Saving..." : "Save Customer Info"}
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            onClick={() => setEditMode(false)}
+                            className="h-10 px-4 border-[#DFCBB2] text-[#4A4540] cursor-pointer"
+                          >
+                            Cancel
+                          </Button>
                         </div>
                       </div>
                     ) : (
-                      <div className="space-y-2.5 text-sm text-slate-800">
-                        <p>
-                          <span className="font-bold text-slate-900">Customer Name:</span>{" "}
-                          {selectedEnquiry.fullName}
-                        </p>
-                        <p>
-                          <span className="font-bold text-slate-900">Phone Number:</span>{" "}
-                          <a href={`tel:${selectedEnquiry.phone}`} className="text-[#C8452A] font-bold hover:underline">
-                            {selectedEnquiry.phone}
-                          </a>
-                        </p>
-                        <p>
-                          <span className="font-bold text-slate-900">Email Address:</span>{" "}
-                          <a href={`mailto:${selectedEnquiry.email}`} className="text-[#C8452A] font-semibold hover:underline">
-                            {selectedEnquiry.email}
-                          </a>
-                        </p>
-                        <p>
-                          <span className="font-bold text-slate-900">Company / School:</span>{" "}
-                          {selectedEnquiry.organisation || "Not entered"}
-                        </p>
-                        <p>
-                          <span className="font-bold text-slate-900">Order Quantity:</span>{" "}
-                          {selectedEnquiry.orderQuantity}
-                        </p>
-                        {(selectedEnquiry.sizeSystem === "standard" ||
-                          selectedEnquiry.sizeSystem === "inch") ? (
-                          <div className="pt-1 space-y-1.5">
-                            <p>
-                              <span className="font-bold text-slate-900">Sizing System:</span>{" "}
-                              <span className="inline-block px-2 py-0.5 rounded-full bg-white border border-slate-300 text-xs font-bold text-slate-900">
-                                {SIZE_SYSTEM_CONFIG[selectedEnquiry.sizeSystem as SizeSystem].label}
-                              </span>
-                            </p>
-                            <div>
-                              <span className="font-bold text-slate-900 block mb-1">
-                                Size-Wise Breakdown:
-                              </span>
-                              <div className="flex flex-wrap gap-1.5">
-                                {SIZE_SYSTEM_CONFIG[
-                                  selectedEnquiry.sizeSystem as SizeSystem
-                                ].sizes.map((sz) => {
-                                  const q = Number(
-                                    selectedEnquiry.sizeQuantities?.quantities?.[sz] ?? 0
-                                  );
-                                  return (
-                                    <span
-                                      key={sz}
-                                      className={`px-2.5 py-1 rounded-lg border text-xs font-bold ${
-                                        q > 0
-                                          ? "bg-[#C8452A]/10 border-[#C8452A]/30 text-[#C8452A]"
-                                          : "bg-white border-slate-200 text-slate-400"
-                                      }`}
-                                    >
-                                      {sz}: {q}
-                                    </span>
-                                  );
-                                })}
-                              </div>
-                            </div>
+                      <div className="space-y-5">
+                        <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-4">
+                          <div className="min-w-0">
+                            <dt className="text-[11px] font-bold uppercase tracking-wider text-[#7A746E]">
+                              Customer Name
+                            </dt>
+                            <dd className="text-sm sm:text-[15px] font-bold text-[#1F1F1F] mt-0.5 break-words">
+                              {selectedEnquiry.fullName}
+                            </dd>
                           </div>
-                        ) : (
-                          <p>
-                            <span className="font-bold text-slate-900">Sizes Needed:</span>{" "}
-                            {selectedEnquiry.sizesBreakdown || "Not specified"}
-                          </p>
-                        )}
-                        <div className="pt-1">
-                          <span className="font-bold text-slate-900 block mb-1">
-                            Customer Message / Requirements:
+
+                          <div className="min-w-0">
+                            <dt className="text-[11px] font-bold uppercase tracking-wider text-[#7A746E]">
+                              Phone Number
+                            </dt>
+                            <dd className="mt-0.5">
+                              <a
+                                href={`tel:${selectedEnquiry.phone}`}
+                                className="inline-flex items-center gap-1.5 text-sm sm:text-[15px] text-[#C8452A] font-bold hover:underline break-all"
+                              >
+                                <Phone className="w-3.5 h-3.5 shrink-0" />
+                                {selectedEnquiry.phone}
+                              </a>
+                            </dd>
+                          </div>
+
+                          <div className="min-w-0">
+                            <dt className="text-[11px] font-bold uppercase tracking-wider text-[#7A746E]">
+                              Email Address
+                            </dt>
+                            <dd className="mt-0.5 min-w-0">
+                              <a
+                                href={`mailto:${selectedEnquiry.email}`}
+                                className="inline-flex items-center gap-1.5 text-sm sm:text-[15px] text-[#C8452A] font-semibold hover:underline break-all"
+                              >
+                                <Mail className="w-3.5 h-3.5 shrink-0" />
+                                {selectedEnquiry.email}
+                              </a>
+                            </dd>
+                          </div>
+
+                          <div className="min-w-0">
+                            <dt className="text-[11px] font-bold uppercase tracking-wider text-[#7A746E]">
+                              Company / School
+                            </dt>
+                            <dd className="text-sm sm:text-[15px] font-medium text-[#1F1F1F] mt-0.5 break-words">
+                              {selectedEnquiry.organisation || (
+                                <span className="text-[#7A746E] font-normal">Not entered</span>
+                              )}
+                            </dd>
+                          </div>
+
+                          <div className="min-w-0">
+                            <dt className="text-[11px] font-bold uppercase tracking-wider text-[#7A746E]">
+                              Order Quantity
+                            </dt>
+                            <dd className="mt-1">
+                              <span className="inline-flex items-center px-2.5 py-0.5 rounded-lg bg-[#FAF6F0] border border-[#E6D6BD] text-sm font-extrabold text-[#1F1F1F]">
+                                {selectedEnquiry.orderQuantity}
+                              </span>
+                            </dd>
+                          </div>
+
+                          <div className="sm:col-span-2 min-w-0 pt-1 border-t border-[#F3EAE0]">
+                            <dt className="text-[11px] font-bold uppercase tracking-wider text-[#7A746E] mb-1.5">
+                              Sizes Needed
+                            </dt>
+                            <dd>
+                              {selectedEnquiry.sizeSystem === "standard" ||
+                              selectedEnquiry.sizeSystem === "inch" ? (
+                                <div className="space-y-2">
+                                  <span className="inline-block px-2.5 py-0.5 rounded-full bg-[#FAF6F0] border border-[#E6D6BD] text-xs font-bold text-[#1F1F1F]">
+                                    {SIZE_SYSTEM_CONFIG[selectedEnquiry.sizeSystem as SizeSystem].label}
+                                  </span>
+                                  <div className="flex flex-wrap gap-1.5">
+                                    {SIZE_SYSTEM_CONFIG[
+                                      selectedEnquiry.sizeSystem as SizeSystem
+                                    ].sizes.map((sz) => {
+                                      const q = Number(
+                                        selectedEnquiry.sizeQuantities?.quantities?.[sz] ?? 0
+                                      );
+                                      return (
+                                        <span
+                                          key={sz}
+                                          className={`px-2.5 py-1 rounded-lg border text-xs font-bold ${
+                                            q > 0
+                                              ? "bg-[#C8452A]/10 border-[#C8452A]/30 text-[#C8452A]"
+                                              : "bg-[#FAF6F0]/60 border-slate-200 text-slate-400"
+                                          }`}
+                                        >
+                                          {sz}: {q}
+                                        </span>
+                                      );
+                                    })}
+                                  </div>
+                                </div>
+                              ) : (
+                                <span className="text-sm font-medium text-[#1F1F1F] break-words">
+                                  {selectedEnquiry.sizesBreakdown || (
+                                    <span className="text-[#7A746E] font-normal">Not specified</span>
+                                  )}
+                                </span>
+                              )}
+                            </dd>
+                          </div>
+                        </dl>
+
+                        <div className="pt-1 border-t border-[#F3EAE0]">
+                          <span className="text-[11px] font-bold uppercase tracking-wider text-[#7A746E] block mb-1.5">
+                            Customer Message / Requirements
                           </span>
-                          <div className="p-3 bg-white border border-slate-200 rounded-xl text-sm whitespace-pre-wrap">
-                            {selectedEnquiry.additionalNotes || "No extra notes provided."}
+                          <div className="p-3.5 bg-[#FAF6F0]/80 border border-[#E6D6BD]/80 rounded-xl text-sm text-[#1F1F1F] whitespace-pre-wrap break-words leading-relaxed">
+                            {selectedEnquiry.additionalNotes || (
+                              <span className="text-[#7A746E]">No extra notes provided.</span>
+                            )}
                           </div>
                         </div>
                       </div>
                     )}
-                  </div>
+                  </section>
 
-                  {/* Right: Status + Private Staff Notes + T-Shirt Details */}
-                  <div className="space-y-4">
-                    <div className="p-4 sm:p-5 bg-amber-50 border-2 border-amber-200 rounded-2xl space-y-3">
-                      <h4 className="font-extrabold text-amber-950 text-base flex items-center gap-2">
-                        <Lock className="w-4 h-4 text-amber-700" />
-                        Status &amp; Private Staff Notes
+                  {/* C. Enquiry Management */}
+                  <section className="lg:col-span-5 bg-[#FFFDF9] border border-[#DFCBB2] rounded-2xl p-5 sm:p-6 shadow-xs space-y-4 min-w-0">
+                    <div className="pb-3 border-b border-[#EFE6D8] space-y-1">
+                      <h4 className="font-extrabold text-[#1F1F1F] text-base sm:text-lg flex items-center gap-2">
+                        <Lock className="w-4 h-4 text-[#C8452A] shrink-0" />
+                        <span>Enquiry Management</span>
                       </h4>
-
-                      <div>
-                        <label className="text-sm font-bold text-amber-950 block mb-1">
-                          Update Enquiry Status
-                        </label>
-                        <select
-                          value={editForm.enquiryStatus}
-                          onChange={(e) => setEditForm({ ...editForm, enquiryStatus: e.target.value })}
-                          className="w-full h-11 px-3 rounded-lg border border-amber-300 bg-white text-sm font-bold text-slate-900 cursor-pointer"
-                        >
-                          {ENQUIRY_STATUSES.map((st) => (
-                            <option key={st} value={st}>
-                              {st}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-
-                      <div>
-                        <label className="text-sm font-bold text-amber-950 block mb-1">
-                          Internal Staff Notes (Private — Customer Cannot See)
-                        </label>
-                        <Textarea
-                          rows={4}
-                          placeholder="Write notes here (e.g., called customer, price quoted, delivery date)..."
-                          value={editForm.internalNotes}
-                          onChange={(e) => setEditForm({ ...editForm, internalNotes: e.target.value })}
-                          className="text-sm bg-white border-amber-300"
-                        />
-                      </div>
-
-                      <Button
-                        type="submit"
-                        disabled={savingDetail}
-                        className="w-full h-11 bg-[#C8452A] hover:bg-[#B03820] text-white font-bold text-sm cursor-pointer shadow-xs"
-                      >
-                        <Save className="w-4 h-4 mr-2" />
-                        {savingDetail ? "Saving Changes..." : "Save Status & Notes"}
-                      </Button>
-                    </div>
-
-                    <div className="p-4 bg-slate-50 border border-slate-200 rounded-2xl space-y-2 text-sm">
-                      <h4 className="font-extrabold text-slate-900 text-sm uppercase tracking-wide">
-                        T-Shirt Style &amp; Colours
-                      </h4>
-                      <p>
-                        <strong>Style:</strong> {selectedEnquiry.productDetails?.style || "Custom T-Shirt"} (
-                        {selectedEnquiry.productDetails?.material || "Cotton"})
+                      <p className="text-xs text-[#7A746E] font-medium">
+                        Private staff workspace — customers cannot see internal notes or status edits.
                       </p>
-                      <div className="flex flex-wrap gap-2 pt-1">
-                        {["body", "sleeves", "collar"].map((part) => {
-                          const hex = selectedEnquiry.designConfiguration?.colors?.[part] || "#ffffff";
-                          const cname = selectedEnquiry.designConfiguration?.colorsNames?.[part];
-                          return (
-                            <span
-                              key={part}
-                              className="inline-flex items-center gap-1.5 px-3 py-1 bg-white border border-slate-200 rounded-full text-xs font-semibold"
-                            >
-                              <span
-                                className="w-3.5 h-3.5 rounded-full border border-black/20"
-                                style={{ backgroundColor: hex }}
-                              />
-                              <span className="capitalize">{part}:</span>
-                              <strong>{cname || hex}</strong>
-                            </span>
-                          );
-                        })}
-                      </div>
-                      {Array.isArray(selectedEnquiry.designConfiguration?.placedElements) &&
-                        selectedEnquiry.designConfiguration.placedElements.length > 0 && (
-                          <div className="pt-1">
-                            <strong>Added Logos &amp; Text:</strong>
-                            <ul className="list-disc pl-5 mt-1 space-y-0.5 text-xs text-slate-700">
-                              {selectedEnquiry.designConfiguration.placedElements.map(
-                                (el: any, i: number) => (
-                                  <li key={i}>
-                                    <span className="font-bold capitalize">{el.view}:</span>{" "}
-                                    {el.type === "text" ? (
-                                      <span className="whitespace-pre-line inline-block align-top font-medium text-slate-900 bg-white px-2 py-0.5 rounded border border-slate-200">
-                                        {el.text || ""}
-                                      </span>
-                                    ) : (
-                                      "Customer Logo"
-                                    )}
-                                  </li>
-                                )
-                              )}
-                            </ul>
-                          </div>
-                        )}
                     </div>
-                  </div>
+
+                    <div>
+                      <label
+                        htmlFor="detail-enquiry-status"
+                        className="text-xs font-bold uppercase tracking-wider text-[#4A4540] block mb-1.5"
+                      >
+                        Update Enquiry Status
+                      </label>
+                      <select
+                        id="detail-enquiry-status"
+                        value={editForm.enquiryStatus}
+                        onChange={(e) => setEditForm({ ...editForm, enquiryStatus: e.target.value })}
+                        className="w-full h-11 px-3 rounded-xl border border-[#DFCBB2] bg-white text-sm font-bold text-[#1F1F1F] cursor-pointer focus:border-[#C8452A] focus:outline-none"
+                      >
+                        {ENQUIRY_STATUSES.map((st) => (
+                          <option key={st} value={st}>
+                            {st}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor="detail-internal-notes"
+                        className="text-xs font-bold uppercase tracking-wider text-[#4A4540] block mb-1.5"
+                      >
+                        Internal Staff Notes <span className="normal-case font-normal text-[#7A746E]">(Private)</span>
+                      </label>
+                      <Textarea
+                        id="detail-internal-notes"
+                        rows={5}
+                        placeholder="Write private follow-up notes here (e.g., called customer, price quoted, delivery timeline)..."
+                        value={editForm.internalNotes}
+                        onChange={(e) => setEditForm({ ...editForm, internalNotes: e.target.value })}
+                        className="text-sm bg-white border-[#DFCBB2] focus-visible:border-[#C8452A] min-h-[120px]"
+                      />
+                    </div>
+
+                    <Button
+                      type="submit"
+                      disabled={savingDetail}
+                      className="w-full h-11 bg-[#C8452A] hover:bg-[#B03820] text-white font-bold text-sm cursor-pointer shadow-xs rounded-xl"
+                    >
+                      <Save className="w-4 h-4 mr-2" />
+                      {savingDetail ? "Saving Changes..." : "Save Status & Notes"}
+                    </Button>
+                  </section>
                 </div>
 
-                {/* Generated 4-Side Design Previews */}
-                <div className="space-y-3 pt-2 border-t">
-                  <div className="flex items-center justify-between">
-                    <h4 className="font-extrabold text-slate-900 text-base flex items-center gap-2">
-                      <ImageIcon className="w-5 h-5 text-[#C8452A]" />
-                      T-Shirt Design Pictures ({(selectedEnquiry.generatedSampleUrls || []).length})
+                {/* D. T-Shirt Style & Colours */}
+                <section className="bg-white border border-[#E6D6BD] rounded-2xl p-5 sm:p-6 shadow-xs space-y-4">
+                  <div className="pb-3 border-b border-[#F3EAE0]">
+                    <h4 className="font-extrabold text-[#1F1F1F] text-base sm:text-lg flex items-center gap-2">
+                      <Shirt className="w-4 h-4 text-[#C8452A] shrink-0" />
+                      <span>T-Shirt Style &amp; Colours</span>
                     </h4>
-                    <span className="text-xs text-slate-500">Click any picture to view larger</span>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 items-start">
+                    <div className="min-w-0">
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-[#7A746E] block">
+                        T-Shirt Style
+                      </span>
+                      <span className="text-sm font-bold text-[#1F1F1F] mt-1 block">
+                        {selectedEnquiry.productDetails?.style || "Custom T-Shirt"}
+                      </span>
+                    </div>
+
+                    {selectedEnquiry.productDetails?.material && (
+                      <div className="min-w-0">
+                        <span className="text-[11px] font-bold uppercase tracking-wider text-[#7A746E] block">
+                          Fabric Details
+                        </span>
+                        <span className="text-sm font-medium text-[#1F1F1F] mt-1 block break-words">
+                          {selectedEnquiry.productDetails.material}
+                        </span>
+                      </div>
+                    )}
+
+                    {COLOR_PARTS.map(({ key, label }) => {
+                      const hex = selectedEnquiry.designConfiguration?.colors?.[key] || "#ffffff";
+                      const cname = selectedEnquiry.designConfiguration?.colorsNames?.[key];
+                      return (
+                        <div key={key} className="min-w-0">
+                          <span className="text-[11px] font-bold uppercase tracking-wider text-[#7A746E] block">
+                            {label}
+                          </span>
+                          <div className="flex items-center gap-2.5 mt-1">
+                            <span
+                              className="w-6 h-6 rounded-lg border border-black/15 shadow-2xs shrink-0"
+                              style={{ backgroundColor: hex }}
+                              aria-hidden="true"
+                            />
+                            <div className="min-w-0">
+                              <span className="text-sm font-bold text-[#1F1F1F] block truncate">
+                                {cname || hex}
+                              </span>
+                              {cname && cname !== hex && (
+                                <span className="text-[11px] font-mono text-[#7A746E] block">
+                                  {hex}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {Array.isArray(selectedEnquiry.designConfiguration?.placedElements) &&
+                    selectedEnquiry.designConfiguration.placedElements.length > 0 && (
+                      <div className="pt-3 border-t border-[#F3EAE0]">
+                        <span className="text-[11px] font-bold uppercase tracking-wider text-[#7A746E] block mb-2">
+                          Added Logos &amp; Custom Text
+                        </span>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                          {selectedEnquiry.designConfiguration.placedElements.map(
+                            (el: any, i: number) => (
+                              <div
+                                key={i}
+                                className="flex items-start gap-2.5 p-2.5 rounded-xl bg-[#FAF6F0]/75 border border-[#E6D6BD]/80 text-xs text-[#4A4540] min-w-0"
+                              >
+                                <span className="font-bold uppercase text-[10px] px-2 py-0.5 rounded bg-white border border-[#E6D6BD] text-[#1F1F1F] shrink-0">
+                                  {el.view}
+                                </span>
+                                {el.type === "text" ? (
+                                  <span className="whitespace-pre-line font-semibold text-[#1F1F1F] break-words min-w-0">
+                                    {el.text || ""}
+                                  </span>
+                                ) : (
+                                  <span className="font-semibold text-[#1F1F1F]">Customer Logo</span>
+                                )}
+                              </div>
+                            )
+                          )}
+                        </div>
+                      </div>
+                    )}
+                </section>
+
+                {/* E. Design Pictures */}
+                <section className="bg-white border border-[#E6D6BD] rounded-2xl p-5 sm:p-6 shadow-xs space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#F3EAE0]">
+                    <h4 className="font-extrabold text-[#1F1F1F] text-base sm:text-lg flex items-center gap-2">
+                      <ImageIcon className="w-5 h-5 text-[#C8452A] shrink-0" />
+                      <span>
+                        Design Pictures ({(selectedEnquiry.generatedSampleUrls || []).length})
+                      </span>
+                    </h4>
+                    <span className="text-xs text-[#7A746E]">
+                      Click any picture to preview larger
+                    </span>
                   </div>
 
                   {(selectedEnquiry.generatedSampleUrls || []).length === 0 ? (
-                    <p className="text-sm text-slate-500">No design pictures attached.</p>
+                    <p className="text-sm text-[#7A746E]">No design pictures attached.</p>
                   ) : (
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5">
-                      {selectedEnquiry.generatedSampleUrls.map((file: any, idx: number) => {
-                        const viewUrl = getFileUrl(selectedEnquiry.id, file.storagePath, false);
-                        const dlUrl = getFileUrl(selectedEnquiry.id, file.storagePath, true);
-                        return (
-                          <div
-                            key={idx}
-                            className="border border-slate-200 rounded-2xl p-2.5 bg-slate-50 flex flex-col justify-between gap-2.5"
-                          >
-                            <button
-                              type="button"
-                              onClick={() => setPreviewImage({ src: viewUrl, label: file.label })}
-                              className="cursor-pointer block w-full overflow-hidden rounded-xl border border-slate-200 bg-white relative group"
-                              title="Click to zoom in"
-                            >
-                              <img
-                                src={viewUrl}
-                                alt={file.label}
-                                className="w-full h-40 object-contain group-hover:scale-105 transition-transform"
-                              />
-                              <span className="absolute bottom-1.5 right-1.5 bg-black/60 text-white rounded-full p-1">
-                                <ZoomIn className="w-3.5 h-3.5" />
-                              </span>
-                            </button>
-                            <div className="space-y-1.5">
-                              <div className="font-bold text-xs text-slate-900 truncate text-center">
-                                {file.label}
-                              </div>
-                              <a
-                                href={dlUrl}
-                                download={file.filename}
-                                className="w-full py-1.5 px-2.5 rounded-lg bg-white border border-slate-300 hover:border-[#C8452A] text-xs font-bold text-[#C8452A] flex items-center justify-center gap-1.5 transition-colors"
-                              >
-                                <Download className="w-3.5 h-3.5" /> Download Image
-                              </a>
-                            </div>
-                          </div>
-                        );
-                      })}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                      {selectedEnquiry.generatedSampleUrls.map((file: any, idx: number) => (
+                        <EnquiryAssetCard
+                          key={idx}
+                          file={file}
+                          enquiryId={selectedEnquiry.id}
+                          onPreview={setPreviewImage}
+                          getFileUrl={getFileUrl}
+                        />
+                      ))}
                     </div>
                   )}
-                </div>
+                </section>
 
-                {/* Uploaded Customer Reference Images */}
+                {/* F. Uploaded Files */}
                 {(selectedEnquiry.referenceImageUrls || []).length > 0 && (
-                  <div className="space-y-3 pt-2 border-t">
-                    <h4 className="font-extrabold text-slate-900 text-base">
-                      Customer Uploaded Logos &amp; Reference Pictures ({selectedEnquiry.referenceImageUrls.length})
-                    </h4>
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5">
-                      {selectedEnquiry.referenceImageUrls.map((file: any, idx: number) => {
-                        const viewUrl = getFileUrl(selectedEnquiry.id, file.storagePath, false);
-                        const dlUrl = getFileUrl(selectedEnquiry.id, file.storagePath, true);
-                        return (
-                          <div
-                            key={idx}
-                            className="border border-slate-200 rounded-2xl p-2.5 bg-slate-50 flex flex-col justify-between gap-2.5"
-                          >
-                            <button
-                              type="button"
-                              onClick={() => setPreviewImage({ src: viewUrl, label: file.label })}
-                              className="cursor-pointer block w-full overflow-hidden rounded-xl border border-slate-200 bg-white relative group"
-                              title="Click to zoom in"
-                            >
-                              <img
-                                src={viewUrl}
-                                alt={file.label}
-                                className="w-full h-36 object-contain group-hover:scale-105 transition-transform"
-                              />
-                              <span className="absolute bottom-1.5 right-1.5 bg-black/60 text-white rounded-full p-1">
-                                <ZoomIn className="w-3.5 h-3.5" />
-                              </span>
-                            </button>
-                            <div className="space-y-1.5">
-                              <div className="font-bold text-xs text-slate-900 truncate text-center">
-                                {file.label}
-                              </div>
-                              <a
-                                href={dlUrl}
-                                download={file.filename}
-                                className="w-full py-1.5 px-2.5 rounded-lg bg-white border border-slate-300 hover:border-[#C8452A] text-xs font-bold text-[#C8452A] flex items-center justify-center gap-1.5 transition-colors"
-                              >
-                                <Download className="w-3.5 h-3.5" /> Download Image
-                              </a>
-                            </div>
-                          </div>
-                        );
-                      })}
+                  <section className="bg-white border border-[#E6D6BD] rounded-2xl p-5 sm:p-6 shadow-xs space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#F3EAE0]">
+                      <h4 className="font-extrabold text-[#1F1F1F] text-base sm:text-lg flex items-center gap-2">
+                        <FileText className="w-5 h-5 text-[#C8452A] shrink-0" />
+                        <span>
+                          Uploaded Files ({selectedEnquiry.referenceImageUrls.length})
+                        </span>
+                      </h4>
+                      <span className="text-xs text-[#7A746E]">
+                        Customer logos &amp; reference artwork
+                      </span>
                     </div>
-                  </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                      {selectedEnquiry.referenceImageUrls.map((file: any, idx: number) => (
+                        <EnquiryAssetCard
+                          key={idx}
+                          file={file}
+                          enquiryId={selectedEnquiry.id}
+                          onPreview={setPreviewImage}
+                          getFileUrl={getFileUrl}
+                          showFilename
+                        />
+                      ))}
+                    </div>
+                  </section>
                 )}
               </form>
             </>
@@ -986,13 +1181,48 @@ export default function EnquiriesManager() {
         open={Boolean(previewImage)}
         onOpenChange={(open) => !open && setPreviewImage(null)}
       >
-        <DialogContent className="max-w-3xl bg-white">
+        <DialogContent
+          showCloseButton={false}
+          className="w-[calc(100vw-1.5rem)] max-w-4xl sm:max-w-4xl bg-[#FFFDF9] border-[#E6D6BD] p-4 sm:p-6"
+        >
           {previewImage && (
             <>
-              <DialogHeader>
-                <DialogTitle className="text-lg font-bold">{previewImage.label}</DialogTitle>
+              <DialogHeader className="pb-3 border-b border-[#EFE6D8]">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <DialogTitle className="text-base sm:text-lg font-extrabold text-[#1F1F1F] truncate">
+                      {previewImage.label}
+                    </DialogTitle>
+                    {previewImage.filename && (
+                      <DialogDescription className="text-xs text-[#7A746E] truncate">
+                        {previewImage.filename}
+                      </DialogDescription>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    {previewImage.downloadUrl && (
+                      <a
+                        href={previewImage.downloadUrl}
+                        download={previewImage.filename}
+                        className="h-9 px-3 rounded-lg bg-white border border-[#E6D6BD] hover:border-[#C8452A] text-xs font-bold text-[#C8452A] inline-flex items-center gap-1.5 transition-colors"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        <span>Download</span>
+                      </a>
+                    )}
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => setPreviewImage(null)}
+                      className="h-9 px-3 text-xs font-bold bg-white border-[#DFCBB2] text-[#4A4540] cursor-pointer"
+                    >
+                      <X className="w-4 h-4 mr-1" />
+                      Close
+                    </Button>
+                  </div>
+                </div>
               </DialogHeader>
-              <div className="flex items-center justify-center bg-slate-50 rounded-2xl border p-4">
+              <div className="flex items-center justify-center bg-white rounded-2xl border border-[#E6D6BD] p-4">
                 <img
                   src={previewImage.src}
                   alt={previewImage.label}
