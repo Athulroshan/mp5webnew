@@ -67,15 +67,14 @@ export async function GET(request: NextRequest) {
     }
 
     const now = new Date();
-    // Automatically expire stale short-lived handover ciphertexts
-    await prisma.user
-      .updateMany({
-        where: { tempHandoverExpiresAt: { lte: now } },
-        data: { tempHandoverCipher: null, tempHandoverExpiresAt: null },
-      })
-      .catch(() => {});
-
-    const [users, allStaffForCounts, auditLogs] = await Promise.all([
+    // Run stale handover expiry alongside staff queries to avoid an extra DB roundtrip
+    const [, users, allStaffForCounts, auditLogs] = await Promise.all([
+      prisma.user
+        .updateMany({
+          where: { tempHandoverExpiresAt: { lte: now } },
+          data: { tempHandoverCipher: null, tempHandoverExpiresAt: null },
+        })
+        .catch(() => null),
       prisma.user.findMany({
         where,
         select: USER_SAFE_SELECT,

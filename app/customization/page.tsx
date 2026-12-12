@@ -130,7 +130,7 @@ export default function CustomizationPage() {
       </header>
 
       {/* ── Custom Studio 2D Work Area ──────────────────────────────────────── */}
-      <div className="flex-1 flex overflow-y-auto">
+      <main className="flex-1 flex overflow-y-auto">
         <CustomStudio2D
           ref={studioRef}
           onDesignChange={setDesign}
@@ -140,7 +140,7 @@ export default function CustomizationPage() {
           addedToast={addedToast}
           garmentPrice={garmentPrice}
         />
-      </div>
+      </main>
     </div>
   );
 }

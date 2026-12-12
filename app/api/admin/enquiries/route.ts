@@ -16,6 +16,12 @@ export async function GET(req: NextRequest) {
   try {
     const { searchParams } = new URL(req.url);
     const where = buildEnquiryWhereFilter(searchParams);
+    const page = Math.max(1, parseInt(searchParams.get('page') || '1', 10) || 1);
+    const limit = Math.min(
+      100,
+      Math.max(1, parseInt(searchParams.get('limit') || '20', 10) || 20)
+    );
+    const skip = (page - 1) * limit;
     const category = (searchParams.get('category') || '').trim();
     const categoryScopeWhere =
       category === ENQUIRY_CATEGORIES.GENERAL_CUSTOMER ||
@@ -23,21 +29,25 @@ export async function GET(req: NextRequest) {
         ? { enquiryCategory: category }
         : {};
 
-    const [enquiries, groupedStatusCounts, groupedCategoryCounts] = await Promise.all([
-      prisma.customEnquiry.findMany({
-        where,
-        orderBy: { createdAt: 'desc' },
-      }),
-      prisma.customEnquiry.groupBy({
-        by: ['enquiryStatus'],
-        where: categoryScopeWhere,
-        _count: { _all: true },
-      }),
-      prisma.customEnquiry.groupBy({
-        by: ['enquiryCategory'],
-        _count: { _all: true },
-      }),
-    ]);
+    const [enquiries, totalFiltered, groupedStatusCounts, groupedCategoryCounts] =
+      await Promise.all([
+        prisma.customEnquiry.findMany({
+          where,
+          orderBy: { createdAt: 'desc' },
+          skip,
+          take: limit,
+        }),
+        prisma.customEnquiry.count({ where }),
+        prisma.customEnquiry.groupBy({
+          by: ['enquiryStatus'],
+          where: categoryScopeWhere,
+          _count: { _all: true },
+        }),
+        prisma.customEnquiry.groupBy({
+          by: ['enquiryCategory'],
+          _count: { _all: true },
+        }),
+      ]);
 
     const statusCounts: Record<string, number> = {};
     let total = 0;
@@ -61,6 +71,14 @@ export async function GET(req: NextRequest) {
       {
         success: true,
         enquiries,
+        pagination: {
+          page,
+          limit,
+          totalFiltered,
+          totalPages: Math.max(1, Math.ceil(totalFiltered / limit)),
+          hasNextPage: skip + enquiries.length < totalFiltered,
+          hasPrevPage: page > 1,
+        },
         stats: {
           total,
           byStatus: statusCounts,

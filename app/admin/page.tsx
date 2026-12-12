@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import {
   Package,
@@ -23,7 +24,23 @@ import {
 } from "lucide-react";
 import { isAdminRole, isSuperAdminRole } from "@/lib/roles";
 import AdminNavbar from "@/components/admin/admin-navbar";
-import EnquiriesManager from "@/components/admin/enquiries-manager";
+
+const EnquiriesManager = dynamic(
+  () => import("@/components/admin/enquiries-manager"),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="space-y-4">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          {Array.from({ length: 4 }).map((_, i) => (
+            <div key={i} className="h-24 rounded-2xl bg-white border border-slate-200 animate-pulse" />
+          ))}
+        </div>
+        <div className="h-64 rounded-2xl bg-white border border-slate-200 animate-pulse" />
+      </div>
+    ),
+  }
+);
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -116,23 +133,25 @@ export default function AdminPage() {
       localStorage.setItem("user", JSON.stringify(currentUser));
       setUser(currentUser);
 
-      // Fetch Products
-      const pRes = await fetch("/api/products?limit=100");
-      const pData = await pRes.json();
-      if (pData.success) setProducts(pData.data.products);
+      // Fetch Products and Analytics in parallel
+      const [pRes, aRes] = await Promise.all([
+        fetch("/api/products?limit=100"),
+        fetch("/api/admin/analytics", {
+          headers: token ? { Authorization: `Bearer ${token}` } : {},
+          credentials: "include",
+          cache: "no-store",
+        }),
+      ]);
 
-      // Fetch Analytics (checks token + HttpOnly cookie)
-      const aRes = await fetch("/api/admin/analytics", {
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
-        credentials: "include",
-      });
       if (aRes.status === 401 || aRes.status === 403) {
         localStorage.removeItem("auth_token");
         localStorage.removeItem("user");
         router.push("/admin/login");
         return;
       }
-      const aData = await aRes.json();
+
+      const [pData, aData] = await Promise.all([pRes.json(), aRes.json()]);
+      if (pData.success) setProducts(pData.data.products);
       if (aData.success) {
         setAnalytics(aData.data);
         if (aData.data.recentOrders) setOrders(aData.data.recentOrders);
@@ -254,9 +273,15 @@ export default function AdminPage() {
 
   if (loading || !user || !isAdminRole(user.role)) {
     return (
-      <div className="min-h-screen bg-slate-100 flex items-center justify-center p-6">
-        <div className="bg-white border border-slate-200 rounded-2xl px-6 py-5 shadow-xs text-sm font-semibold text-slate-700">
-          Verifying administrator access...
+      <div className="min-h-screen bg-slate-100 p-4 sm:p-8">
+        <div className="max-w-7xl mx-auto space-y-5">
+          <div className="h-16 rounded-2xl bg-white border border-slate-200 animate-pulse" />
+          <div className="h-24 rounded-2xl bg-white border border-slate-200 animate-pulse" />
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div className="h-28 rounded-2xl bg-white border border-slate-200 animate-pulse" />
+            <div className="h-28 rounded-2xl bg-white border border-slate-200 animate-pulse" />
+            <div className="h-28 rounded-2xl bg-white border border-slate-200 animate-pulse" />
+          </div>
         </div>
       </div>
     );

@@ -22,13 +22,13 @@ export default function Footer() {
               <span className="text-xl font-extrabold tracking-tight text-[#1F1F1F]">
                 MPSS
               </span>
-              <p className="text-[10px] text-[#7A746E] font-semibold uppercase tracking-wider">
+              <p className="text-[10px] text-[#5C5650] font-semibold uppercase tracking-wider">
                 Custom Apparel &amp; Quality Inspection Services
               </p>
             </div>
           </Link>
 
-          <div className="flex flex-wrap items-center gap-3 sm:gap-5 text-xs font-semibold text-[#7A746E]">
+          <div className="flex flex-wrap items-center gap-3 sm:gap-5 text-xs font-semibold text-[#5C5650]">
             <a
               href="https://maps.google.com/?q=Eden+Garden+Vijayapuram+Tirupur+Tamil+Nadu+641606"
               target="_blank"
@@ -62,7 +62,7 @@ export default function Footer() {
         <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-5 gap-8">
           {/* Col 1: APPAREL PRODUCTS */}
           <div className="space-y-3">
-            <h4 className="text-[#1F1F1F] font-bold uppercase tracking-wider text-xs">APPAREL PRODUCTS</h4>
+            <h2 className="text-[#1F1F1F] font-bold uppercase tracking-wider text-xs">APPAREL PRODUCTS</h2>
             <ul className="space-y-2 text-[#4A4540] font-medium">
               <li><Link href="/products?category=Round+Neck+T-Shirts" className="hover:text-[#C8452A] transition-colors">Round Neck T-Shirts</Link></li>
               <li><Link href="/products?category=Polo+T-Shirts" className="hover:text-[#C8452A] transition-colors">Polo T-Shirts</Link></li>
@@ -75,7 +75,7 @@ export default function Footer() {
 
           {/* Col 2: SERVICES & QA */}
           <div className="space-y-3">
-            <h4 className="text-[#1F1F1F] font-bold uppercase tracking-wider text-xs">SERVICES &amp; QA</h4>
+            <h2 className="text-[#1F1F1F] font-bold uppercase tracking-wider text-xs">SERVICES &amp; QA</h2>
             <ul className="space-y-2 text-[#4A4540] font-medium">
               <li><Link href="/services" className="hover:text-[#C8452A] transition-colors">Services Overview</Link></li>
               <li><Link href="/services/inspection-process" className="hover:text-[#C8452A] transition-colors">Inspection Process</Link></li>
@@ -87,7 +87,7 @@ export default function Footer() {
 
           {/* Col 3: DIRECT CONTACT */}
           <div className="space-y-3">
-            <h4 className="text-[#1F1F1F] font-bold uppercase tracking-wider text-xs">DIRECT CONTACT</h4>
+            <h2 className="text-[#1F1F1F] font-bold uppercase tracking-wider text-xs">DIRECT CONTACT</h2>
             <ul className="space-y-2 text-[#4A4540] font-medium">
               <li>
                 <a
@@ -106,7 +106,7 @@ export default function Footer() {
                   href="https://wa.me/919790987121?text=Hello%20MPSS%2C%20I%20would%20like%20to%20inquire%20about%20your%20services."
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="hover:text-[#4A5B38] flex items-center gap-1.5 text-xs text-[#7A746E] transition-colors"
+                  className="hover:text-[#4A5B38] flex items-center gap-1.5 text-xs text-[#5C5650] transition-colors"
                   title="Open secondary WhatsApp chat"
                 >
                   <Phone className="w-3.5 h-3.5 text-[#4A5B38] shrink-0" />
@@ -143,8 +143,8 @@ export default function Footer() {
                 <ShieldCheck className="w-5 h-5 text-[#4A5B38]" />
               </div>
               <div>
-                <h5 className="text-[#1F1F1F] font-bold text-xs uppercase tracking-wide">100% AQL 2.5 VERIFIED</h5>
-                <p className="text-[#7A746E] text-[11px] leading-relaxed mt-0.5">
+                <h3 className="text-[#1F1F1F] font-bold text-xs uppercase tracking-wide">100% AQL 2.5 VERIFIED</h3>
+                <p className="text-[#5C5650] text-[11px] leading-relaxed mt-0.5">
                   Every batch of custom garments undergoes strict in-line and pre-shipment quality inspection.
                 </p>
               </div>
@@ -155,8 +155,8 @@ export default function Footer() {
                 <RefreshCw className="w-5 h-5 text-[#C8452A]" />
               </div>
               <div>
-                <h5 className="text-[#1F1F1F] font-bold text-xs uppercase tracking-wide">FACTORY-DIRECT INTEGRITY</h5>
-                <p className="text-[#7A746E] text-[11px] leading-relaxed mt-0.5">
+                <h3 className="text-[#1F1F1F] font-bold text-xs uppercase tracking-wide">FACTORY-DIRECT INTEGRITY</h3>
+                <p className="text-[#5C5650] text-[11px] leading-relaxed mt-0.5">
                   Direct partnership with certified knitting, dyeing, and stitching facilities in South India.
                 </p>
               </div>
@@ -165,7 +165,7 @@ export default function Footer() {
         </div>
 
         {/* Bottom Bar */}
-        <div className="border-t border-[#E8DAC8] pt-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-[11px] text-[#7A746E]">
+        <div className="border-t border-[#E8DAC8] pt-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-[11px] text-[#5C5650]">
           <p>
             © {currentYear} MPSS Sourcing Solutions. All rights reserved.
           </p>

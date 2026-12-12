@@ -172,7 +172,7 @@
   letter-spacing: 0.2em;
   text-transform: uppercase;
   font-weight: 700;
-  color: #7A746E;
+  color: #5C5650;
 }
 
 .h1-hero {
@@ -290,5 +290,19 @@
 @media print {
   .studio-preview {
     display: none !important;
+  }
+}
+
+/* Honor user reduced-motion accessibility preference across site */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto !important;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
   }
 }

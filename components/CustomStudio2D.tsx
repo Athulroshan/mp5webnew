@@ -2,6 +2,7 @@
 
 import React, {
   forwardRef,
+  memo,
   useCallback,
   useEffect,
   useImperativeHandle,
@@ -9,6 +10,7 @@ import React, {
   useRef,
   useState,
 } from 'react';
+import dynamic from 'next/dynamic';
 import {
   Upload,
   Type,
@@ -22,7 +24,6 @@ import {
   ShieldCheck,
   RotateCw,
 } from 'lucide-react';
-import CustomStudioEnquiryModal from './CustomStudioEnquiryModal';
 import { useCaptureDeterrent } from '@/hooks/useCaptureDeterrent';
 import { useUser } from '@/lib/user-context';
 import { isAdminRole } from '@/lib/roles';
@@ -36,6 +37,10 @@ import {
 } from '@/lib/studio-text';
 import { STUDIO } from './studioData';
 import './CustomStudio2D.css';
+
+const CustomStudioEnquiryModal = dynamic(() => import('./CustomStudioEnquiryModal'), {
+  ssr: false,
+});
 
 const D: any = STUDIO;
 
@@ -100,16 +105,151 @@ const FONTS = ['Arial', 'Georgia', 'Courier New', 'Impact', 'Brush Script MT'];
 
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 
-const toData = async (url: string): Promise<string> => {
-  if (url.startsWith('data:')) return url;
-  const res = await fetch(url);
-  const blob = await res.blob();
-  return new Promise<string>((resolve) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(reader.result as string);
-    reader.readAsDataURL(blob);
-  });
+const EMPTY_ITEMS: Item[] = [];
+
+const dataUrlCache = new Map<string, Promise<string>>();
+
+const toData = (url: string): Promise<string> => {
+  if (url.startsWith('data:')) return Promise.resolve(url);
+  const existing = dataUrlCache.get(url);
+  if (existing) return existing;
+
+  const task = (async () => {
+    try {
+      const res = await fetch(url);
+      if (!res.ok) throw new Error(`Failed to fetch studio asset: ${res.status}`);
+      const blob = await res.blob();
+      return await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result as string);
+        reader.onerror = () => reject(reader.error);
+        reader.readAsDataURL(blob);
+      });
+    } catch (err) {
+      dataUrlCache.delete(url);
+      throw err;
+    }
+  })();
+
+  dataUrlCache.set(url, task);
+  return task;
 };
+
+const StudioViewThumbnail = memo(function StudioViewThumbnail({
+  vKey,
+  label,
+  thumbA,
+  thumbVb,
+  thumbItems,
+  colors,
+  isActive,
+  onSelect,
+}: {
+  vKey: View;
+  label: string;
+  thumbA: any;
+  thumbVb: number[];
+  thumbItems: Item[];
+  colors: { body: string; sleeves: string; collar: string };
+  isActive: boolean;
+  onSelect: (v: View) => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={() => onSelect(vKey)}
+      aria-label={`Switch to ${label} view`}
+      className={`relative flex flex-col items-center justify-between p-2 rounded-2xl transition-all cursor-pointer ${
+        isActive
+          ? 'border-2 border-[#C8452A] ring-2 ring-[#C8452A]/20 bg-white shadow-xs scale-105'
+          : 'border border-[#E6D6BD] bg-[#FFFDF9] hover:border-[#C8452A]/60 opacity-85 hover:opacity-100'
+      } w-20 h-20 sm:w-24 sm:h-24`}
+    >
+      <div className="w-full flex-1 flex items-center justify-center overflow-hidden">
+        <svg
+          viewBox={thumbVb.join(' ')}
+          className="w-full h-full object-contain pointer-events-none"
+        >
+          <defs>
+            <mask
+              id={`thumb-mask-${vKey}`}
+              maskUnits="userSpaceOnUse"
+              x={0}
+              y={0}
+              width={thumbA.w}
+              height={thumbA.h}
+            >
+              <image href={thumbA.mask} width={thumbA.w} height={thumbA.h} />
+            </mask>
+          </defs>
+          <g mask={`url(#thumb-mask-${vKey})`}>
+            <rect width={thumbA.w} height={thumbA.h} fill={colors.body} />
+            {thumbA.sl.map((s: string, k: number) => (
+              <polygon key={k} points={s} fill={colors.sleeves} />
+            ))}
+            <polygon points={thumbA.collar} fill={colors.collar} />
+          </g>
+          {thumbItems.map((i) => {
+            const rot = getRotationTransform(i.rotate, i.x, i.y);
+            if (i.type === 'img') {
+              return (
+                <image
+                  key={i.id}
+                  href={i.src}
+                  x={i.x - (i.w || 0) / 2}
+                  y={i.y - (i.h || 0) / 2}
+                  width={i.w}
+                  height={i.h}
+                  transform={rot}
+                />
+              );
+            }
+            const lines = getSvgTextLineLayout(i.text, i.y, i.size || 20);
+            return (
+              <text
+                key={i.id}
+                x={i.x}
+                y={i.y}
+                fontSize={i.size}
+                fontFamily={i.font}
+                fontWeight={i.bold ? 700 : 400}
+                fill={i.color}
+                textAnchor="middle"
+                dominantBaseline="central"
+                transform={rot}
+              >
+                {lines.map((line) => (
+                  <tspan
+                    key={line.index}
+                    x={i.x}
+                    y={line.y}
+                    dominantBaseline="central"
+                  >
+                    {line.displayText}
+                  </tspan>
+                ))}
+              </text>
+            );
+          })}
+          <image
+            href={thumbA.shade}
+            mask={`url(#thumb-mask-${vKey})`}
+            width={thumbA.w}
+            height={thumbA.h}
+            style={{ mixBlendMode: 'multiply' }}
+          />
+        </svg>
+      </div>
+      <span
+        className={`text-[10px] sm:text-[11px] font-bold tracking-tight mt-1 ${
+          isActive ? 'text-[#C8452A]' : 'text-[#4A4540]'
+        }`}
+      >
+        {label.replace(' sleeve', '')}
+      </span>
+    </button>
+  );
+});
 
 function roundRect(
   ctx: CanvasRenderingContext2D,
@@ -177,6 +317,7 @@ const CustomStudio2D = forwardRef<CustomStudio2DRef, CustomStudio2DProps>(
     const [isColorDropdownOpen, setIsColorDropdownOpen] = useState(false);
     const [isDownloading, setIsDownloading] = useState(false);
     const [isEnquiryModalOpen, setIsEnquiryModalOpen] = useState(false);
+    const [hasOpenedEnquiryModal, setHasOpenedEnquiryModal] = useState(false);
 
     const { user } = useUser();
     const isAdmin = isAdminRole(user?.role);
@@ -617,8 +758,10 @@ const CustomStudio2D = forwardRef<CustomStudio2DRef, CustomStudio2DProps>(
       const vReg: string = vA.torso || vA.sl[0];
       const vItems = items[`${g}:${targetView}`] || [];
 
-      const maskData = await toData(vA.mask);
-      const shadeData = await toData(vA.shade);
+      const [maskData, shadeData] = await Promise.all([
+        toData(vA.mask),
+        toData(vA.shade),
+      ]);
 
       const serializedItems = await Promise.all(
         vItems.map(async (it) => {
@@ -939,6 +1082,7 @@ const CustomStudio2D = forwardRef<CustomStudio2DRef, CustomStudio2DProps>(
       }
 
       // Non-admin (Inspector / Customer): require enquiry and apply watermark
+      setHasOpenedEnquiryModal(true);
       setIsEnquiryModalOpen(true);
     };
 
@@ -1064,14 +1208,14 @@ const CustomStudio2D = forwardRef<CustomStudio2DRef, CustomStudio2DProps>(
                           ? 'All parts'
                           : PARTS.find((p) => p[0] === part)![1]}
                       </p>
-                      <p className="text-[11px] text-[#7A746E] truncate">
+                      <p className="text-[11px] text-[#5C5650] truncate">
                         {curColor
                           ? `${colorName(curColor)} · ${curColor}`
                           : 'Mixed colours · click to unify'}
                       </p>
                     </div>
                   </div>
-                  <div className="text-[#7A746E] group-hover:text-[#1F1F1F] transition-colors pr-1">
+                  <div className="text-[#5C5650] group-hover:text-[#1F1F1F] transition-colors pr-1">
                     {isColorDropdownOpen ? (
                       <ChevronUp className="w-4 h-4" />
                     ) : (
@@ -1123,9 +1267,11 @@ const CustomStudio2D = forwardRef<CustomStudio2DRef, CustomStudio2DProps>(
                     {/* Custom Hex Row */}
                     <div className="pt-2 border-t border-[#E8DAC8] flex items-center justify-between gap-3">
                       <div className="flex items-center gap-2">
-                        <label className="text-xs font-bold text-[#4A4540]">Custom:</label>
+                        <label htmlFor="studio-custom-color" className="text-xs font-bold text-[#4A4540]">Custom:</label>
                         <input
+                          id="studio-custom-color"
                           type="color"
+                          aria-label="Custom garment colour picker"
                           value={curColor || c.body}
                           tabIndex={isColorDropdownOpen ? 0 : -1}
                           onChange={(e) => setColor(e.target.value)}
@@ -1134,6 +1280,7 @@ const CustomStudio2D = forwardRef<CustomStudio2DRef, CustomStudio2DProps>(
                       </div>
                       <input
                         type="text"
+                        aria-label="Custom hex colour code"
                         maxLength={7}
                         placeholder="#1e3a8a"
                         tabIndex={isColorDropdownOpen ? 0 : -1}
@@ -1194,7 +1341,7 @@ const CustomStudio2D = forwardRef<CustomStudio2DRef, CustomStudio2DProps>(
               </div>
 
               {/* Hint line */}
-              <p className="text-xs text-[#7A746E] leading-relaxed">
+              <p className="text-xs text-[#5C5650] leading-relaxed">
                 Choose a side on the right, then drag your design into the dotted box.
               </p>
 
@@ -1232,12 +1379,13 @@ const CustomStudio2D = forwardRef<CustomStudio2DRef, CustomStudio2DProps>(
                           }}
                           className="w-full text-xs font-medium bg-white border border-[#E6D6BD] rounded-xl px-2.5 py-2 focus:border-[#C8452A] focus:outline-none resize-y min-h-[72px] leading-snug"
                         />
-                        <p className="mt-1 text-[10px] text-[#7A746E]">
+                        <p className="mt-1 text-[10px] text-[#5C5650]">
                           Press Enter for a new line. Drag text on the preview to position.
                         </p>
                       </div>
                       <div className="flex items-center gap-2">
                         <select
+                          aria-label="Text font family"
                           value={selItem.font}
                           onChange={(e) => patch({ font: e.target.value })}
                           className="flex-1 text-xs bg-white border border-[#E6D6BD] rounded-xl px-2 py-1.5 focus:border-[#C8452A] focus:outline-none"
@@ -1250,6 +1398,7 @@ const CustomStudio2D = forwardRef<CustomStudio2DRef, CustomStudio2DProps>(
                         </select>
                         <input
                           type="color"
+                          aria-label="Text colour"
                           value={selItem.color}
                           onChange={(e) => patch({ color: e.target.value })}
                           className="w-8 h-8 rounded-lg border border-[#D9C7AC] p-0.5 cursor-pointer bg-white"
@@ -1278,6 +1427,7 @@ const CustomStudio2D = forwardRef<CustomStudio2DRef, CustomStudio2DProps>(
                     </div>
                     <input
                       type="range"
+                      aria-label="Element size"
                       min={selItem.type === 'text' ? 8 : 15}
                       max={selItem.type === 'text' ? 70 : 200}
                       value={selItem.type === 'text' ? selItem.size : selItem.w}
@@ -1335,7 +1485,7 @@ const CustomStudio2D = forwardRef<CustomStudio2DRef, CustomStudio2DProps>(
               {/* Items on this view */}
               {rows.length > 0 && (
                 <div className="space-y-1.5 pt-1">
-                  <p className="text-[11px] font-bold text-[#7A746E] uppercase tracking-wider">
+                  <p className="text-[11px] font-bold text-[#5C5650] uppercase tracking-wider">
                     Layers on this view
                   </p>
                   {rows.map(({ v, i }) => (
@@ -1365,7 +1515,8 @@ const CustomStudio2D = forwardRef<CustomStudio2DRef, CustomStudio2DProps>(
                           e.stopPropagation();
                           removeItem(i.id, v);
                         }}
-                        className="text-[#7A746E] hover:text-[#C8452A] p-1 cursor-pointer"
+                        aria-label="Delete layer"
+                        className="text-[#5C5650] hover:text-[#C8452A] p-1 cursor-pointer"
                         title="Delete layer"
                       >
                         ✕
@@ -1480,114 +1631,24 @@ const CustomStudio2D = forwardRef<CustomStudio2DRef, CustomStudio2DProps>(
             <div
               onContextMenu={(e) => e.preventDefault()}
               onDragStart={(e) => e.preventDefault()}
-              className="flex items-center justify-center gap-3 sm:gap-4 mt-6 select-none"
+              className="flex items-center justify-center gap-3 sm:gap-4 mt-6 select-none flex-wrap"
             >
-              {VIEWS.map(([vKey, label]) => {
-                const thumbA = D.POS[g][PHOTO[vKey]];
-                const thumbVb: number[] = D.PVB[vKey];
-                const thumbItems = items[`${g}:${vKey}`] || [];
-                const isActive = view === vKey;
-
-                return (
-                  <button
-                    key={vKey}
-                    type="button"
-                    onClick={() => {
-                      setView(vKey);
-                      setSel(null);
-                    }}
-                    aria-label={`Switch to ${label} view`}
-                    className={`relative flex flex-col items-center justify-between p-2 rounded-2xl transition-all cursor-pointer ${
-                      isActive
-                        ? 'border-2 border-[#C8452A] ring-2 ring-[#C8452A]/20 bg-white shadow-xs scale-105'
-                        : 'border border-[#E6D6BD] bg-[#FFFDF9] hover:border-[#C8452A]/60 opacity-80 hover:opacity-100'
-                    } w-20 h-20 sm:w-24 sm:h-24`}
-                  >
-                    <div className="w-full flex-1 flex items-center justify-center overflow-hidden">
-                      <svg
-                        viewBox={thumbVb.join(' ')}
-                        className="w-full h-full object-contain pointer-events-none"
-                      >
-                        <defs>
-                          <mask
-                            id={`thumb-mask-${vKey}`}
-                            maskUnits="userSpaceOnUse"
-                            x={0}
-                            y={0}
-                            width={thumbA.w}
-                            height={thumbA.h}
-                          >
-                            <image href={thumbA.mask} width={thumbA.w} height={thumbA.h} />
-                          </mask>
-                        </defs>
-                        <g mask={`url(#thumb-mask-${vKey})`}>
-                          <rect width={thumbA.w} height={thumbA.h} fill={c.body} />
-                          {thumbA.sl.map((s: string, k: number) => (
-                            <polygon key={k} points={s} fill={c.sleeves} />
-                          ))}
-                          <polygon points={thumbA.collar} fill={c.collar} />
-                        </g>
-                        {thumbItems.map((i) => {
-                          const rot = getRotationTransform(i.rotate, i.x, i.y);
-                          if (i.type === 'img') {
-                            return (
-                              <image
-                                key={i.id}
-                                href={i.src}
-                                x={i.x - (i.w || 0) / 2}
-                                y={i.y - (i.h || 0) / 2}
-                                width={i.w}
-                                height={i.h}
-                                transform={rot}
-                              />
-                            );
-                          }
-                          const lines = getSvgTextLineLayout(i.text, i.y, i.size || 20);
-                          return (
-                            <text
-                              key={i.id}
-                              x={i.x}
-                              y={i.y}
-                              fontSize={i.size}
-                              fontFamily={i.font}
-                              fontWeight={i.bold ? 700 : 400}
-                              fill={i.color}
-                              textAnchor="middle"
-                              dominantBaseline="central"
-                              transform={rot}
-                            >
-                              {lines.map((line) => (
-                                <tspan
-                                  key={line.index}
-                                  x={i.x}
-                                  y={line.y}
-                                  dominantBaseline="central"
-                                >
-                                  {line.displayText}
-                                </tspan>
-                              ))}
-                            </text>
-                          );
-                        })}
-                        <image
-                          href={thumbA.shade}
-                          mask={`url(#thumb-mask-${vKey})`}
-                          width={thumbA.w}
-                          height={thumbA.h}
-                          style={{ mixBlendMode: 'multiply' }}
-                        />
-                      </svg>
-                    </div>
-                    <span
-                      className={`text-[10px] sm:text-[11px] font-bold tracking-tight mt-1 ${
-                        isActive ? 'text-[#C8452A]' : 'text-[#4A4540]'
-                      }`}
-                    >
-                      {label.replace(' sleeve', '')}
-                    </span>
-                  </button>
-                );
-              })}
+              {VIEWS.map(([vKey, label]) => (
+                <StudioViewThumbnail
+                  key={vKey}
+                  vKey={vKey}
+                  label={label}
+                  thumbA={D.POS[g][PHOTO[vKey]]}
+                  thumbVb={D.PVB[vKey]}
+                  thumbItems={items[`${g}:${vKey}`] || EMPTY_ITEMS}
+                  colors={c}
+                  isActive={view === vKey}
+                  onSelect={(nextView) => {
+                    setView(nextView);
+                    setSel(null);
+                  }}
+                />
+              ))}
             </div>
 
             {/* ── Below Thumbnails: Single Download Designs Button ───────────── */}
@@ -1605,7 +1666,7 @@ const CustomStudio2D = forwardRef<CustomStudio2DRef, CustomStudio2DProps>(
                       {isDownloading ? 'Preparing downloads...' : 'Download all 4 sides (Clean)'}
                     </span>
                   </button>
-                  <p className="text-xs text-[#7A746E] text-center mt-2 font-normal">
+                  <p className="text-xs text-[#5C5650] text-center mt-2 font-normal">
                     Admin full access: downloads high-resolution designs without watermark.
                   </p>
                 </>
@@ -1620,7 +1681,7 @@ const CustomStudio2D = forwardRef<CustomStudio2DRef, CustomStudio2DProps>(
                     <Download className="w-4 h-4" />
                     <span>Download Designs</span>
                   </button>
-                  <p className="text-xs text-[#7A746E] text-center mt-2 font-normal">
+                  <p className="text-xs text-[#5C5650] text-center mt-2 font-normal">
                     Download watermarked previews instantly or submit an enquiry for clean high-resolution files.
                   </p>
                 </>
@@ -1630,8 +1691,9 @@ const CustomStudio2D = forwardRef<CustomStudio2DRef, CustomStudio2DProps>(
         </div>
 
         {/* ── Customer Enquiry & Watermarked Designs Modal ─────────── */}
-        <CustomStudioEnquiryModal
-          isOpen={isEnquiryModalOpen}
+        {hasOpenedEnquiryModal && (
+          <CustomStudioEnquiryModal
+            isOpen={isEnquiryModalOpen}
           onClose={() => setIsEnquiryModalOpen(false)}
           style={g === 'polo' ? 'Polo' : 'Round neck'}
           colors={c}
@@ -1703,8 +1765,9 @@ const CustomStudio2D = forwardRef<CustomStudio2DRef, CustomStudio2DProps>(
             }
             return list;
           })()}
-          onRenderRawSides={handleRenderRawSides}
-        />
+            onRenderRawSides={handleRenderRawSides}
+          />
+        )}
       </div>
     );
   }

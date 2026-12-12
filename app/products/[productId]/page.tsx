@@ -7,6 +7,7 @@
 import React, { useState, useEffect } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
+import Image from "next/image";
 import { ShoppingCart, Heart, ArrowLeft, ArrowRight, Check, Truck, Shield, RotateCcw, Shirt } from "lucide-react";
 import { useCart, formatINR } from "@/lib/cart-context";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -149,10 +150,17 @@ export default function ProductDetailPage() {
           <div className="space-y-4">
             {product.images && product.images.length > 0 && product.images[0]?.url && !product.images[0]?.url.includes("unsplash.com") ? (
               <div className="relative aspect-square rounded-[24px] overflow-hidden bg-white border border-[#E8DAC8] shadow-sm">
-                <img
+                <Image
                   src={product.images[activeImage]?.url}
                   alt={product.name}
-                  className="w-full h-full object-cover"
+                  fill
+                  priority
+                  sizes="(max-width: 1024px) 100vw, 50vw"
+                  unoptimized={
+                    product.images[activeImage]?.url?.startsWith("data:") ||
+                    product.images[activeImage]?.url?.startsWith("blob:")
+                  }
+                  className="object-cover"
                 />
                 {product.badge && (
                   <span className="absolute top-4 left-4 text-xs font-bold px-3 py-1 rounded-full bg-[#C8452A] text-white shadow-xs">
@@ -185,7 +193,15 @@ export default function ProductDetailPage() {
                       activeImage === i ? "border-[#C8452A] ring-2 ring-[#C8452A]/20 scale-105" : "border-[#E8DAC8] opacity-70 hover:opacity-100"
                     }`}
                   >
-                    <img src={img.url} alt={img.alt} className="w-full h-full object-cover" />
+                    <Image
+                      src={img.url}
+                      alt={img.alt || `${product.name} angle ${i + 1}`}
+                      width={72}
+                      height={72}
+                      sizes="72px"
+                      unoptimized={img.url?.startsWith("data:") || img.url?.startsWith("blob:")}
+                      className="w-full h-full object-cover"
+                    />
                   </button>
                 ))}
               </div>

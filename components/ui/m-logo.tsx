@@ -1,6 +1,7 @@
 import React from "react";
+import Image from "next/image";
 
-interface MLogoProps extends React.SVGProps<SVGSVGElement> {
+interface MLogoProps {
   size?: number;
   className?: string;
   strokeColor?: string;
@@ -9,18 +10,17 @@ interface MLogoProps extends React.SVGProps<SVGSVGElement> {
 export default function MLogo({
   size = 44,
   className = "",
-  strokeColor = "currentColor",
-  ...props
 }: MLogoProps) {
   return (
-    <img
+    <Image
       src="/logo-m.png"
       alt="MPSS Logo"
       width={size}
       height={size}
+      sizes={`${size}px`}
+      priority
       className={`object-contain mix-blend-multiply ${className}`}
       style={{ width: size, height: size }}
-      {...(props as any)}
     />
   );
 }

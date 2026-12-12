@@ -100,6 +100,7 @@ function EnquiryAssetCard({
         <img
           src={viewUrl}
           alt={title}
+          loading="lazy"
           className="w-full h-44 object-contain p-2 group-hover:scale-105 transition-transform"
         />
         <span className="absolute bottom-2 right-2 bg-black/65 text-white rounded-full p-1.5 shadow-xs">
@@ -110,7 +111,7 @@ function EnquiryAssetCard({
         <div className="min-w-0 text-center">
           <p className="font-bold text-xs sm:text-sm text-[#1F1F1F] truncate">{title}</p>
           {showFilename && file.filename && (
-            <p className="text-[11px] text-[#7A746E] truncate mt-0.5">{file.filename}</p>
+            <p className="text-[11px] text-[#5C5650] truncate mt-0.5">{file.filename}</p>
           )}
         </div>
         <div className="grid grid-cols-2 gap-1.5">
@@ -153,9 +154,27 @@ export default function EnquiriesManager() {
   const [error, setError] = useState<string | null>(null);
 
   const [searchQuery, setSearchQuery] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
+  const [page, setPage] = useState(1);
+  const [pagination, setPagination] = useState({
+    page: 1,
+    limit: 20,
+    totalFiltered: 0,
+    totalPages: 1,
+    hasNextPage: false,
+    hasPrevPage: false,
+  });
+
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setDebouncedSearch(searchQuery);
+      setPage(1);
+    }, 300);
+    return () => clearTimeout(t);
+  }, [searchQuery]);
 
   const [selectedEnquiry, setSelectedEnquiry] = useState<any | null>(null);
   const [previewImage, setPreviewImage] = useState<{
@@ -193,7 +212,9 @@ export default function EnquiriesManager() {
     try {
       const params = new URLSearchParams();
       params.set("category", ENQUIRY_CATEGORIES.CUSTOM_STUDIO);
-      if (searchQuery.trim()) params.set("q", searchQuery.trim());
+      params.set("page", String(page));
+      params.set("limit", "20");
+      if (debouncedSearch.trim()) params.set("q", debouncedSearch.trim());
       if (statusFilter !== "all") params.set("status", statusFilter);
       if (dateFrom) params.set("dateFrom", dateFrom);
       if (dateTo) params.set("dateTo", dateTo);
@@ -208,6 +229,9 @@ export default function EnquiriesManager() {
         throw new Error(json.error || json.message || "Could not load customer enquiries");
       }
       setEnquiries(json.enquiries || []);
+      if (json.pagination) {
+        setPagination(json.pagination);
+      }
       if (json.stats) {
         setStats(json.stats);
       }
@@ -216,7 +240,7 @@ export default function EnquiriesManager() {
     } finally {
       setLoading(false);
     }
-  }, [searchQuery, statusFilter, dateFrom, dateTo]);
+  }, [debouncedSearch, statusFilter, dateFrom, dateTo, page]);
 
   useEffect(() => {
     fetchEnquiries();
@@ -429,7 +453,7 @@ export default function EnquiriesManager() {
           <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-3">
             <div>
               <CardTitle className="text-lg sm:text-xl font-extrabold text-slate-900">
-                Custom Studio Enquiries ({enquiries.length})
+                Custom Studio Enquiries ({pagination.totalFiltered || enquiries.length})
               </CardTitle>
               <CardDescription className="text-sm text-slate-600 mt-0.5">
                 Click <strong>View Details</strong> on any customer to see their T-shirt pictures, change status, or write private notes.
@@ -483,7 +507,10 @@ export default function EnquiriesManager() {
               <select
                 aria-label="Filter by Status"
                 value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value)}
+                onChange={(e) => {
+                  setStatusFilter(e.target.value);
+                  setPage(1);
+                }}
                 className="w-full h-10 px-3 rounded-md border border-slate-200 bg-white text-sm text-slate-800 font-medium"
               >
                 <option value="all">All Statuses</option>
@@ -501,7 +528,10 @@ export default function EnquiriesManager() {
                 type="date"
                 aria-label="From Date"
                 value={dateFrom}
-                onChange={(e) => setDateFrom(e.target.value)}
+                onChange={(e) => {
+                  setDateFrom(e.target.value);
+                  setPage(1);
+                }}
                 title="Show enquiries from this date"
                 className="pl-9 text-sm h-10"
               />
@@ -513,7 +543,10 @@ export default function EnquiriesManager() {
                 type="date"
                 aria-label="To Date"
                 value={dateTo}
-                onChange={(e) => setDateTo(e.target.value)}
+                onChange={(e) => {
+                  setDateTo(e.target.value);
+                  setPage(1);
+                }}
                 title="Show enquiries up to this date"
                 className="pl-9 text-sm h-10"
               />
@@ -560,12 +593,36 @@ export default function EnquiriesManager() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {enquiries.length === 0 ? (
+              {loading && enquiries.length === 0 ? (
+                Array.from({ length: 4 }).map((_, idx) => (
+                  <TableRow key={`skeleton-${idx}`}>
+                    <TableCell className="py-4">
+                      <div className="h-4 w-24 rounded bg-slate-200 animate-pulse" />
+                    </TableCell>
+                    <TableCell className="py-4">
+                      <div className="h-4 w-32 rounded bg-slate-200 animate-pulse" />
+                    </TableCell>
+                    <TableCell className="py-4">
+                      <div className="h-4 w-40 rounded bg-slate-200 animate-pulse" />
+                    </TableCell>
+                    <TableCell className="py-4">
+                      <div className="h-4 w-24 rounded bg-slate-200 animate-pulse" />
+                    </TableCell>
+                    <TableCell className="py-4">
+                      <div className="h-4 w-24 rounded bg-slate-200 animate-pulse" />
+                    </TableCell>
+                    <TableCell className="py-4">
+                      <div className="h-9 w-28 rounded bg-slate-200 animate-pulse" />
+                    </TableCell>
+                    <TableCell className="py-4 text-right">
+                      <div className="h-9 w-28 ml-auto rounded bg-slate-200 animate-pulse" />
+                    </TableCell>
+                  </TableRow>
+                ))
+              ) : enquiries.length === 0 ? (
                 <TableRow>
                   <TableCell colSpan={7} className="text-center py-14 text-sm text-slate-500">
-                    {loading
-                      ? "Loading customer enquiries..."
-                      : "No customer enquiries found matching your filter."}
+                    No customer enquiries found matching your filter.
                   </TableCell>
                 </TableRow>
               ) : (
@@ -664,6 +721,37 @@ export default function EnquiriesManager() {
               )}
             </TableBody>
           </Table>
+
+          {pagination.totalPages > 1 && (
+            <div className="flex flex-col sm:flex-row items-center justify-between gap-3 px-4 py-3.5 border-t border-slate-200 bg-slate-50/70 text-xs sm:text-sm text-slate-600">
+              <span>
+                Page <strong>{pagination.page}</strong> of{" "}
+                <strong>{pagination.totalPages}</strong> ({pagination.totalFiltered} matching)
+              </span>
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={!pagination.hasPrevPage || loading}
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  className="h-9 px-3.5 font-semibold cursor-pointer"
+                >
+                  Previous
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={!pagination.hasNextPage || loading}
+                  onClick={() => setPage((p) => p + 1)}
+                  className="h-9 px-3.5 font-semibold cursor-pointer"
+                >
+                  Next
+                </Button>
+              </div>
+            </div>
+          )}
         </CardContent>
       </Card>
 

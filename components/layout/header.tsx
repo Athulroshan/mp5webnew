@@ -74,7 +74,7 @@ export default function Header() {
 
   useEffect(() => {
     const onScroll = () => setIsScrolled(window.scrollY > 10);
-    window.addEventListener("scroll", onScroll);
+    window.addEventListener("scroll", onScroll, { passive: true });
     return () => window.removeEventListener("scroll", onScroll);
   }, []);
 
@@ -103,7 +103,7 @@ export default function Header() {
                     APPAREL &amp; QA
                   </Badge>
                 </div>
-                <span className="text-[10px] text-[#7A746E] tracking-wider uppercase font-semibold">
+                <span className="text-[10px] text-[#5C5650] tracking-wider uppercase font-semibold">
                   Sourcing Solutions
                 </span>
               </div>
@@ -236,7 +236,7 @@ export default function Header() {
                     <span className="text-xs font-bold text-[#1F1F1F] leading-tight capitalize">
                       {getRoleDisplayLabel(user)}
                     </span>
-                    <span className="text-[10px] text-[#7A746E] font-medium flex items-center gap-0.5 capitalize">
+                    <span className="text-[10px] text-[#5C5650] font-medium flex items-center gap-0.5 capitalize">
                       {isSuperAdminRole(user.role)
                         ? "Super Admin"
                         : isAdminRole(user.role)
@@ -244,7 +244,7 @@ export default function Header() {
                         : user.role === "inspector"
                         ? "QA Inspector"
                         : "My Profile"}{" "}
-                      <ChevronDown className="h-3 w-3 text-[#7A746E]" />
+                      <ChevronDown className="h-3 w-3 text-[#5C5650]" />
                     </span>
                   </div>
                 </button>
@@ -271,7 +271,10 @@ export default function Header() {
 
           {/* Mobile Sheet Trigger */}
           <Sheet open={sheetOpen} onOpenChange={setSheetOpen}>
-            <SheetTrigger className="lg:hidden p-2 text-[#1F1F1F] hover:text-[#C8452A] rounded-full hover:bg-[#F3E6D3] transition-colors">
+            <SheetTrigger
+              aria-label="Open navigation menu"
+              className="lg:hidden p-2 text-[#1F1F1F] hover:text-[#C8452A] rounded-full hover:bg-[#F3E6D3] transition-colors"
+            >
               <Menu className="h-6 w-6" />
             </SheetTrigger>
             <SheetContent side="right" className="w-80 p-6 flex flex-col justify-between bg-[#FBF3E8] border-l border-[#E8DAC8]">
@@ -281,7 +284,7 @@ export default function Header() {
                     <MLogo size={32} strokeColor="#1F1F1F" />
                     <div className="flex flex-col">
                       <span className="text-base font-extrabold text-[#1F1F1F]">MPSS Sourcing</span>
-                      <span className="text-[10px] text-[#7A746E] font-semibold uppercase tracking-wider">Garments &amp; Inspection</span>
+                      <span className="text-[10px] text-[#5C5650] font-semibold uppercase tracking-wider">Garments &amp; Inspection</span>
                     </div>
                   </SheetTitle>
                 </SheetHeader>
@@ -310,7 +313,7 @@ export default function Header() {
 
                 {/* Mobile Navigation List */}
                 <nav className="mt-6 flex flex-col gap-1.5">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-[#7A746E] px-3 mb-1">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-[#5C5650] px-3 mb-1">
                     Navigation Menu
                   </span>
                   {currentNavLinks.map((link) => {

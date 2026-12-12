@@ -1,18 +1,11 @@
 /**
- * Root layout for MPSS application
- * Includes header, footer, cart provider, and global font setup.
- * The /customization route renders without header/footer (full-screen studio mode).
+ * Root layout for MPSS application (Server Component)
+ * Handles document metadata, Inter font preloading, and mounts LayoutShell.
  */
-"use client";
-
-import { usePathname } from "next/navigation";
+import type { Metadata, Viewport } from "next";
 import { Inter } from "next/font/google";
 import "./globals.css";
-import { CartProvider } from "@/lib/cart-context";
-import { UserProvider } from "@/lib/user-context";
-import ProfileSettingsModal from "@/components/profile/profile-settings-modal";
-import Header from "@/components/layout/header";
-import Footer from "@/components/layout/footer";
+import LayoutShell from "@/components/layout/layout-shell";
 
 const inter = Inter({
   subsets: ["latin"],
@@ -20,30 +13,20 @@ const inter = Inter({
   display: "swap",
 });
 
-function LayoutShell({ children }: { children: React.ReactNode }) {
-  const pathname = usePathname();
-  const isStudio = pathname?.startsWith("/customization") || pathname?.startsWith("/custom-studio");
-  const isHome = pathname === "/";
+export const metadata: Metadata = {
+  title: {
+    default: "MPSS | My Profile Sourcing Solutions",
+    template: "%s | MPSS Sourcing Solutions",
+  },
+  description:
+    "Custom apparel sourcing, Tirupur manufacturing, 2D T-shirt Design Studio, and AQL 2.5 garment quality inspection services.",
+};
 
-  if (isStudio) {
-    // Full-screen studio — no header, no footer, no padding
-    return <>{children}</>;
-  }
-
-  if (isHome) {
-    // Landing page — single screen 100vh without global header/footer
-    return <main className="min-h-screen lg:h-screen lg:overflow-hidden">{children}</main>;
-  }
-
-  return (
-    <>
-      <Header />
-      {/* Top padding to offset the fixed header */}
-      <main className="flex-1 pt-16 lg:pt-20">{children}</main>
-      <Footer />
-    </>
-  );
-}
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  themeColor: "#FBF3E8",
+};
 
 export default function RootLayout({
   children,
@@ -53,12 +36,7 @@ export default function RootLayout({
   return (
     <html lang="en" className={`${inter.variable} h-full antialiased`}>
       <body className="min-h-full flex flex-col font-sans bg-[#FBF3E8] text-[#1F1F1F]">
-        <UserProvider>
-          <CartProvider>
-            <LayoutShell>{children}</LayoutShell>
-            <ProfileSettingsModal />
-          </CartProvider>
-        </UserProvider>
+        <LayoutShell>{children}</LayoutShell>
       </body>
     </html>
   );

@@ -145,8 +145,14 @@ export default function UsersManager({
   const [pageNotice, setPageNotice] = useState<string | null>(null);
 
   const [searchQuery, setSearchQuery] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [roleFilter, setRoleFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
+
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedSearch(searchQuery), 300);
+    return () => clearTimeout(t);
+  }, [searchQuery]);
 
   // Add User Modal state
   const [addOpen, setAddOpen] = useState(false);
@@ -233,7 +239,7 @@ export default function UsersManager({
     setPageError(null);
     try {
       const params = new URLSearchParams();
-      if (searchQuery.trim()) params.set("q", searchQuery.trim());
+      if (debouncedSearch.trim()) params.set("q", debouncedSearch.trim());
       if (roleFilter !== "all") params.set("role", roleFilter);
       if (statusFilter !== "all") params.set("status", statusFilter);
 
@@ -266,7 +272,7 @@ export default function UsersManager({
     } finally {
       setLoading(false);
     }
-  }, [searchQuery, roleFilter, statusFilter, router]);
+  }, [debouncedSearch, roleFilter, statusFilter, router]);
 
   useEffect(() => {
     fetchUsers();
