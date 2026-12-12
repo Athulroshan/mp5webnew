@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   Package,
@@ -17,7 +18,7 @@ import {
   Search,
   ExternalLink,
   X,
-  Mail
+  Inbox
 } from "lucide-react";
 import EnquiriesManager from "@/components/admin/enquiries-manager";
 import { Button } from "@/components/ui/button";
@@ -248,6 +249,17 @@ export default function AdminPage() {
         </div>
 
         <div className="flex items-center gap-3">
+          <Link href="/admin/enquiries">
+            <Button
+              variant="outline"
+              size="sm"
+              className="border-slate-700 text-slate-200 hover:bg-slate-800 hover:text-white"
+            >
+              <Inbox className="w-3.5 h-3.5 mr-1.5" />
+              Enquiries Console
+            </Button>
+          </Link>
+
           <Button
             onClick={loadData}
             variant="outline"
@@ -288,7 +300,7 @@ export default function AdminPage() {
                 Orders
               </TabsTrigger>
               <TabsTrigger value="enquiries" className="data-[state=active]:bg-white data-[state=active]:shadow-sm">
-                <Mail className="w-4 h-4 mr-2" />
+                <Inbox className="w-4 h-4 mr-2" />
                 Custom Enquiries
               </TabsTrigger>
             </TabsList>

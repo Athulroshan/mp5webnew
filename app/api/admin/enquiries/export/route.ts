@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import ExcelJS from 'exceljs';
 import { prisma } from '@/lib/prisma';
 import { requireAdmin } from '@/lib/auth';
+import { buildEnquiryWhereFilter } from '@/lib/enquiry-query';
 
 export const dynamic = 'force-dynamic';
 
@@ -21,12 +22,7 @@ export async function GET(req: NextRequest) {
   try {
     const { searchParams } = new URL(req.url);
     const format = (searchParams.get('format') || 'csv').toLowerCase();
-    const status = (searchParams.get('status') || '').trim();
-
-    const where: any = {};
-    if (status && status !== 'all') {
-      where.enquiryStatus = status;
-    }
+    const where = buildEnquiryWhereFilter(searchParams);
 
     const enquiries = await prisma.customEnquiry.findMany({
       where,
@@ -55,8 +51,8 @@ export async function GET(req: NextRequest) {
         colors: `Body: ${cNames.body || colors.body || ''}, Sleeves: ${cNames.sleeves || colors.sleeves || ''}, Collar: ${cNames.collar || colors.collar || ''}`,
         customisation: cfg.customisationSummary || '',
         additionalNotes: e.additionalNotes,
+        internalNotes: e.internalNotes || '',
         enquiryStatus: e.enquiryStatus,
-        emailDeliveryStatus: e.emailDeliveryStatus,
       };
     });
 
@@ -75,9 +71,9 @@ export async function GET(req: NextRequest) {
         { header: 'Product & Style', key: 'productStyle', width: 28 },
         { header: 'Colours', key: 'colors', width: 32 },
         { header: 'Customisation', key: 'customisation', width: 34 },
-        { header: 'Additional Notes', key: 'additionalNotes', width: 30 },
+        { header: 'Customer Notes', key: 'additionalNotes', width: 30 },
+        { header: 'Internal Admin Notes', key: 'internalNotes', width: 30 },
         { header: 'Enquiry Status', key: 'enquiryStatus', width: 16 },
-        { header: 'Email Status', key: 'emailDeliveryStatus', width: 14 },
       ];
 
       sheet.getRow(1).font = { bold: true };
@@ -107,9 +103,9 @@ export async function GET(req: NextRequest) {
       'Product & Style',
       'Colours',
       'Customisation',
-      'Additional Notes',
+      'Customer Notes',
+      'Internal Admin Notes',
       'Enquiry Status',
-      'Email Status',
     ];
 
     const csvLines = [
@@ -128,8 +124,8 @@ export async function GET(req: NextRequest) {
           r.colors,
           r.customisation,
           r.additionalNotes,
+          r.internalNotes,
           r.enquiryStatus,
-          r.emailDeliveryStatus,
         ]
           .map(csvCell)
           .join(',')

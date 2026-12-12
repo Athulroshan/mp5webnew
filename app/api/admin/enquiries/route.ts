@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { requireAdmin } from '@/lib/auth';
+import { buildEnquiryWhereFilter, ENQUIRY_STATUSES } from '@/lib/enquiry-query';
 
 export const dynamic = 'force-dynamic';
 
@@ -10,35 +11,38 @@ export async function GET(req: NextRequest) {
 
   try {
     const { searchParams } = new URL(req.url);
-    const q = (searchParams.get('q') || '').trim();
-    const status = (searchParams.get('status') || '').trim();
-    const emailStatus = (searchParams.get('emailStatus') || '').trim();
+    const where = buildEnquiryWhereFilter(searchParams);
 
-    const where: any = {};
+    const [enquiries, groupedCounts] = await Promise.all([
+      prisma.customEnquiry.findMany({
+        where,
+        orderBy: { createdAt: 'desc' },
+      }),
+      prisma.customEnquiry.groupBy({
+        by: ['enquiryStatus'],
+        _count: { _all: true },
+      }),
+    ]);
 
-    if (status && status !== 'all') {
-      where.enquiryStatus = status;
+    const statusCounts: Record<string, number> = {};
+    let total = 0;
+    for (const s of ENQUIRY_STATUSES) {
+      statusCounts[s] = 0;
     }
-    if (emailStatus && emailStatus !== 'all') {
-      where.emailDeliveryStatus = emailStatus;
+    for (const row of groupedCounts) {
+      statusCounts[row.enquiryStatus] = row._count._all;
+      total += row._count._all;
     }
-    if (q) {
-      where.OR = [
-        { fullName: { contains: q, mode: 'insensitive' } },
-        { email: { contains: q, mode: 'insensitive' } },
-        { phone: { contains: q, mode: 'insensitive' } },
-        { organisation: { contains: q, mode: 'insensitive' } },
-        { enquiryNumber: { contains: q, mode: 'insensitive' } },
-      ];
-    }
-
-    const enquiries = await prisma.customEnquiry.findMany({
-      where,
-      orderBy: { createdAt: 'desc' },
-    });
 
     return NextResponse.json(
-      { success: true, enquiries },
+      {
+        success: true,
+        enquiries,
+        stats: {
+          total,
+          byStatus: statusCounts,
+        },
+      },
       { headers: { 'Cache-Control': 'private, no-store, max-age=0, must-revalidate' } }
     );
   } catch (err: any) {

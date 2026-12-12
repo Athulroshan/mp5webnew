@@ -45,7 +45,14 @@ export default function AdminLoginPage() {
       }
 
       await refreshUser();
-      router.push("/admin");
+      let target = "/admin";
+      if (typeof window !== "undefined") {
+        const param = new URLSearchParams(window.location.search).get("redirect") || "";
+        if (param.startsWith("/admin")) {
+          target = param;
+        }
+      }
+      router.push(target);
       router.refresh();
     } catch (err: any) {
       setError(err.message || "Login failed");

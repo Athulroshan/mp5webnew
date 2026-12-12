@@ -162,7 +162,7 @@ export default function CustomStudioEnquiryModal({
         watermark(rawSides.right, 1000),
       ]);
 
-      setStatusMessage('Saving your enquiry, uploading files, and sending notification...');
+      setStatusMessage('Saving your enquiry and uploading design previews...');
 
       const combinedReferences = [...studioReferenceImages, ...modalRefFiles].slice(0, 8);
 

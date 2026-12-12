@@ -6,9 +6,6 @@ import {
   StoredEnquiryFile,
   parseAndValidateImageDataUrl,
 } from '@/lib/enquiry-storage';
-import {
-  deliverPendingEnquiryEmails,
-} from '@/lib/enquiry-service';
 
 export const dynamic = 'force-dynamic';
 
@@ -249,10 +246,8 @@ export async function POST(req: NextRequest) {
 
     const storedSamples: StoredEnquiryFile[] = [];
     const storedReferences: StoredEnquiryFile[] = [];
-    const inMemoryBuffers = new Map<string, Buffer>();
 
     for (const sample of validatedSamples) {
-      const { buffer } = parseAndValidateImageDataUrl(sample.dataUrl);
       const saved = await saveEnquiryImageFile({
         enquiryId,
         kind: 'sample',
@@ -261,12 +256,10 @@ export async function POST(req: NextRequest) {
         dataUrl: sample.dataUrl,
       });
       storedSamples.push(saved);
-      inMemoryBuffers.set(saved.storagePath, buffer);
     }
 
     for (let i = 0; i < rawReferences.length; i++) {
       const refItem = rawReferences[i];
-      const { buffer } = parseAndValidateImageDataUrl(refItem.dataUrl);
       const saved = await saveEnquiryImageFile({
         enquiryId,
         kind: 'reference',
@@ -275,10 +268,9 @@ export async function POST(req: NextRequest) {
         dataUrl: refItem.dataUrl,
       });
       storedReferences.push(saved);
-      inMemoryBuffers.set(saved.storagePath, buffer);
     }
 
-    // 7. Create persistent database record BEFORE attempting email delivery
+    // 7. Create persistent database record (Admin-only collection; zero emails dispatched)
     const createdEnquiry = await prisma.customEnquiry.create({
       data: {
         id: enquiryId,
@@ -291,6 +283,7 @@ export async function POST(req: NextRequest) {
         orderQuantity,
         sizesBreakdown,
         additionalNotes,
+        internalNotes: '',
         productDetails,
         designConfiguration: {
           colors,
@@ -301,34 +294,16 @@ export async function POST(req: NextRequest) {
         generatedSampleUrls: storedSamples as any,
         referenceImageUrls: storedReferences as any,
         enquiryStatus: 'New',
-        emailDeliveryStatus: 'Pending',
-        customerAckStatus: 'Pending',
       },
     });
-
-    // 8. Dispatch Company Notification (TO + CC + Reply-To + attachments; no auto-reply to customer)
-    // Any email failure is logged to DB without losing the enquiry or failing website confirmation.
-    const dispatchResult = await deliverPendingEnquiryEmails(
-      createdEnquiry,
-      inMemoryBuffers
-    );
-
-    const updatedEnquiry = dispatchResult.enquiry;
-    if (updatedEnquiry.emailDeliveryStatus !== 'Sent') {
-      console.warn('[ENQUIRY EMAIL FAILED]', {
-        enquiryNumber: updatedEnquiry.enquiryNumber,
-        companyStatus: updatedEnquiry.emailDeliveryStatus,
-        companyError: updatedEnquiry.emailDeliveryError,
-      });
-    }
 
     return NextResponse.json(
       {
         success: true,
         savedToDatabase: true,
-        enquiryId: updatedEnquiry.id,
-        enquiryNumber: updatedEnquiry.enquiryNumber,
-        emailDeliveryStatus: updatedEnquiry.emailDeliveryStatus,
+        enquiryId: createdEnquiry.id,
+        enquiryNumber: createdEnquiry.enquiryNumber,
+        createdAt: createdEnquiry.createdAt,
         message: 'Enquiry Received!',
       },
       { headers: { 'Cache-Control': 'private, no-store, max-age=0' } }
