@@ -20,11 +20,19 @@ import {
   Bold,
   AlertTriangle,
   ShieldCheck,
+  RotateCw,
 } from 'lucide-react';
 import CustomStudioEnquiryModal from './CustomStudioEnquiryModal';
 import { useCaptureDeterrent } from '@/hooks/useCaptureDeterrent';
 import { useUser } from '@/lib/user-context';
 import { watermark } from '@/lib/watermark';
+import {
+  buildSvgTextMarkup,
+  formatSingleLineLabel,
+  getRotationTransform,
+  getSvgTextLineLayout,
+  normalizeMultilineText,
+} from '@/lib/studio-text';
 import { STUDIO } from './studioData';
 import './CustomStudio2D.css';
 
@@ -48,6 +56,7 @@ export type Item = {
   font?: string;
   color?: string;
   bold?: boolean;
+  rotate?: number;
 };
 
 export type Design = {
@@ -383,6 +392,7 @@ const CustomStudio2D = forwardRef<CustomStudio2DRef, CustomStudio2DProps>(
           font: 'Arial',
           color: '#111111',
           bold: true,
+          rotate: 0,
         },
       ]);
       setSel(id);
@@ -436,17 +446,24 @@ const CustomStudio2D = forwardRef<CustomStudio2DRef, CustomStudio2DProps>(
       const common: any = live
         ? { 'data-id': i.id, style: { cursor: 'move' } }
         : { pointerEvents: 'none' };
-      return i.type === 'img' ? (
-        <image
-          key={i.id}
-          {...common}
-          href={i.src}
-          x={i.x - i.w! / 2}
-          y={i.y - i.h! / 2}
-          width={i.w}
-          height={i.h}
-        />
-      ) : (
+      const rotateTransform = getRotationTransform(i.rotate, i.x, i.y);
+      if (i.type === 'img') {
+        return (
+          <image
+            key={i.id}
+            {...common}
+            href={i.src}
+            x={i.x - i.w! / 2}
+            y={i.y - i.h! / 2}
+            width={i.w}
+            height={i.h}
+            transform={rotateTransform}
+          />
+        );
+      }
+
+      const lines = getSvgTextLineLayout(i.text, i.y, i.size || 20);
+      return (
         <text
           key={i.id}
           {...common}
@@ -458,8 +475,18 @@ const CustomStudio2D = forwardRef<CustomStudio2DRef, CustomStudio2DProps>(
           fill={i.color}
           textAnchor="middle"
           dominantBaseline="central"
+          transform={rotateTransform}
         >
-          {i.text || ' '}
+          {lines.map((line) => (
+            <tspan
+              key={line.index}
+              x={i.x}
+              y={line.y}
+              dominantBaseline="central"
+            >
+              {line.displayText}
+            </tspan>
+          ))}
         </text>
       );
     };
@@ -594,18 +621,24 @@ const CustomStudio2D = forwardRef<CustomStudio2DRef, CustomStudio2DProps>(
 
       const serializedItems = await Promise.all(
         vItems.map(async (it) => {
+          const rot = getRotationTransform(it.rotate, it.x, it.y);
+          const rotAttr = rot ? ` transform="${rot}"` : '';
           if (it.type === 'img' && it.src) {
             const dataSrc = await toData(it.src);
             return `<image href="${dataSrc}" x="${it.x - (it.w || 0) / 2}" y="${
               it.y - (it.h || 0) / 2
-            }" width="${it.w}" height="${it.h}" />`;
+            }" width="${it.w}" height="${it.h}"${rotAttr} />`;
           } else if (it.type === 'text') {
-            const fw = it.bold ? '700' : '400';
-            return `<text x="${it.x}" y="${it.y}" font-size="${it.size}" font-family="${
-              it.font || 'Arial'
-            }" font-weight="${fw}" fill="${it.color}" text-anchor="middle" dominant-baseline="central">${
-              it.text || ''
-            }</text>`;
+            return buildSvgTextMarkup({
+              x: it.x,
+              y: it.y,
+              size: it.size,
+              font: it.font,
+              color: it.color,
+              bold: it.bold,
+              rotate: it.rotate,
+              text: it.text,
+            });
           }
           return '';
         })
@@ -633,16 +666,22 @@ const CustomStudio2D = forwardRef<CustomStudio2DRef, CustomStudio2DProps>(
               let inner = '';
               if (i.type === 'img' && i.src) {
                 const dataSrc = await toData(i.src);
+                const rot = getRotationTransform(i.rotate, i.x, i.y);
+                const rotAttr = rot ? ` transform="${rot}"` : '';
                 inner = `<image href="${dataSrc}" x="${i.x - (i.w || 0) / 2}" y="${
                   i.y - (i.h || 0) / 2
-                }" width="${i.w}" height="${i.h}" />`;
+                }" width="${i.w}" height="${i.h}"${rotAttr} />`;
               } else if (i.type === 'text') {
-                const fw = i.bold ? '700' : '400';
-                inner = `<text x="${i.x}" y="${i.y}" font-size="${i.size}" font-family="${
-                  i.font || 'Arial'
-                }" font-weight="${fw}" fill="${i.color}" text-anchor="middle" dominant-baseline="central">${
-                  i.text || ''
-                }</text>`;
+                inner = buildSvgTextMarkup({
+                  x: i.x,
+                  y: i.y,
+                  size: i.size,
+                  font: i.font,
+                  color: i.color,
+                  bold: i.bold,
+                  rotate: i.rotate,
+                  text: i.text,
+                });
               }
               return `<g transform="translate(${x},${y}) rotate(${
                 idx ? -16 : 16
@@ -1177,13 +1216,25 @@ const CustomStudio2D = forwardRef<CustomStudio2DRef, CustomStudio2DProps>(
 
                   {selItem.type === 'text' && (
                     <div className="space-y-2">
-                      <input
-                        type="text"
-                        value={selItem.text}
-                        placeholder="Your text"
-                        onChange={(e) => patch({ text: e.target.value })}
-                        className="w-full text-xs font-medium bg-white border border-[#E6D6BD] rounded-xl px-2.5 py-1.5 focus:border-[#C8452A] focus:outline-none"
-                      />
+                      <div>
+                        <textarea
+                          rows={3}
+                          aria-label="Custom T-shirt text"
+                          value={selItem.text ?? ''}
+                          placeholder={'Enter your text...\nPress Enter for a new line'}
+                          onChange={(e) =>
+                            patch({ text: normalizeMultilineText(e.target.value) })
+                          }
+                          onKeyDown={(e) => {
+                            // Keep Enter, Backspace, and Delete scoped strictly inside the multiline text editor
+                            e.stopPropagation();
+                          }}
+                          className="w-full text-xs font-medium bg-white border border-[#E6D6BD] rounded-xl px-2.5 py-2 focus:border-[#C8452A] focus:outline-none resize-y min-h-[72px] leading-snug"
+                        />
+                        <p className="mt-1 text-[10px] text-[#7A746E]">
+                          Press Enter for a new line. Drag text on the preview to position.
+                        </p>
+                      </div>
                       <div className="flex items-center gap-2">
                         <select
                           value={selItem.font}
@@ -1239,6 +1290,38 @@ const CustomStudio2D = forwardRef<CustomStudio2DRef, CustomStudio2DProps>(
                     />
                   </div>
 
+                  {/* Rotate slider */}
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between text-[11px] font-semibold text-[#4A4540]">
+                      <span className="inline-flex items-center gap-1">
+                        <RotateCw className="w-3 h-3 text-[#C8452A]" />
+                        Rotate
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <span>{selItem.rotate || 0}°</span>
+                        {(selItem.rotate || 0) !== 0 && (
+                          <button
+                            type="button"
+                            onClick={() => patch({ rotate: 0 })}
+                            className="text-[10px] font-bold text-[#C8452A] hover:underline cursor-pointer"
+                          >
+                            Reset
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    <input
+                      type="range"
+                      min={-180}
+                      max={180}
+                      step={1}
+                      aria-label="Rotation angle"
+                      value={selItem.rotate || 0}
+                      onChange={(e) => patch({ rotate: +e.target.value })}
+                      className="cs-range"
+                    />
+                  </div>
+
                   {lowRes && selItem.type === 'img' && (
                     <div className="flex items-center gap-2 p-2 rounded-xl bg-[#FDF6E9] border border-[#C68B2C]/30 text-[11px] text-[#C68B2C]">
                       <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
@@ -1272,7 +1355,7 @@ const CustomStudio2D = forwardRef<CustomStudio2DRef, CustomStudio2DProps>(
                           {i.type === 'img' ? '🖼' : 'T'}
                         </span>
                         <span className="truncate">
-                          {i.type === 'img' ? 'Uploaded logo' : i.text || 'Text'}
+                          {i.type === 'img' ? 'Uploaded logo' : formatSingleLineLabel(i.text)}
                         </span>
                       </div>
                       <button
@@ -1381,6 +1464,9 @@ const CustomStudio2D = forwardRef<CustomStudio2DRef, CustomStudio2DProps>(
                     strokeWidth={1}
                     strokeDasharray="2 2"
                     pointerEvents="none"
+                    transform={
+                      selItem ? getRotationTransform(selItem.rotate, selItem.x, selItem.y) : undefined
+                    }
                   />
                 )}
               </svg>
@@ -1440,17 +1526,23 @@ const CustomStudio2D = forwardRef<CustomStudio2DRef, CustomStudio2DProps>(
                           ))}
                           <polygon points={thumbA.collar} fill={c.collar} />
                         </g>
-                        {thumbItems.map((i) =>
-                          i.type === 'img' ? (
-                            <image
-                              key={i.id}
-                              href={i.src}
-                              x={i.x - (i.w || 0) / 2}
-                              y={i.y - (i.h || 0) / 2}
-                              width={i.w}
-                              height={i.h}
-                            />
-                          ) : (
+                        {thumbItems.map((i) => {
+                          const rot = getRotationTransform(i.rotate, i.x, i.y);
+                          if (i.type === 'img') {
+                            return (
+                              <image
+                                key={i.id}
+                                href={i.src}
+                                x={i.x - (i.w || 0) / 2}
+                                y={i.y - (i.h || 0) / 2}
+                                width={i.w}
+                                height={i.h}
+                                transform={rot}
+                              />
+                            );
+                          }
+                          const lines = getSvgTextLineLayout(i.text, i.y, i.size || 20);
+                          return (
                             <text
                               key={i.id}
                               x={i.x}
@@ -1461,11 +1553,21 @@ const CustomStudio2D = forwardRef<CustomStudio2DRef, CustomStudio2DProps>(
                               fill={i.color}
                               textAnchor="middle"
                               dominantBaseline="central"
+                              transform={rot}
                             >
-                              {i.text || ''}
+                              {lines.map((line) => (
+                                <tspan
+                                  key={line.index}
+                                  x={i.x}
+                                  y={line.y}
+                                  dominantBaseline="central"
+                                >
+                                  {line.displayText}
+                                </tspan>
+                              ))}
                             </text>
-                          )
-                        )}
+                          );
+                        })}
                         <image
                           href={thumbA.shade}
                           mask={`url(#thumb-mask-${vKey})`}
@@ -1549,7 +1651,11 @@ const CustomStudio2D = forwardRef<CustomStudio2DRef, CustomStudio2DProps>(
               const viewItems = items[`${g}:${v}`] || [];
               if (viewItems.length > 0) {
                 const desc = viewItems
-                  .map((it) => (it.type === 'text' ? `Text("${it.text || ''}")` : 'Uploaded Logo'))
+                  .map((it) =>
+                    it.type === 'text'
+                      ? `Text("${formatSingleLineLabel(it.text, '')}")`
+                      : 'Uploaded Logo'
+                  )
                   .join(', ');
                 parts.push(`${labels[v]}: ${desc}`);
               }
@@ -1569,7 +1675,7 @@ const CustomStudio2D = forwardRef<CustomStudio2DRef, CustomStudio2DProps>(
             (items[`${g}:${v}`] || []).map((it) => ({
               view: v,
               type: it.type,
-              text: it.text,
+              text: it.type === 'text' ? normalizeMultilineText(it.text) : it.text,
               font: it.font,
               color: it.color,
             }))

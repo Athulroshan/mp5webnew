@@ -233,7 +233,10 @@ export async function POST(req: NextRequest) {
       ? body.placedElements.slice(0, 30).map((el: any) => ({
           view: sanitizeText(el?.view, 30),
           type: sanitizeText(el?.type, 20),
-          text: sanitizeText(el?.text, 120),
+          text: sanitizeText(
+            typeof el?.text === 'string' ? el.text.replace(/\r\n?/g, '\n') : el?.text,
+            300
+          ),
           font: sanitizeText(el?.font, 60),
           color: sanitizeHexColor(el?.color, '#1F1F1F'),
         }))

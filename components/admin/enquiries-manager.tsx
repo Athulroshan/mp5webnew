@@ -854,9 +854,13 @@ export default function EnquiriesManager() {
                                 (el: any, i: number) => (
                                   <li key={i}>
                                     <span className="font-bold capitalize">{el.view}:</span>{" "}
-                                    {el.type === "text"
-                                      ? `Text "${el.text || ""}"`
-                                      : "Customer Logo"}
+                                    {el.type === "text" ? (
+                                      <span className="whitespace-pre-line inline-block align-top font-medium text-slate-900 bg-white px-2 py-0.5 rounded border border-slate-200">
+                                        {el.text || ""}
+                                      </span>
+                                    ) : (
+                                      "Customer Logo"
+                                    )}
                                   </li>
                                 )
                               )}
