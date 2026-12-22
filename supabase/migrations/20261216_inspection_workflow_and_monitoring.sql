@@ -20,30 +20,34 @@ ALTER TABLE public."Inspection"
   ADD COLUMN IF NOT EXISTS completed_by_name TEXT NOT NULL DEFAULT '',
   ADD COLUMN IF NOT EXISTS enquiry_id TEXT NOT NULL DEFAULT '';
 
+ALTER TABLE public."Inspection"
+  ALTER COLUMN status SET DEFAULT 'NOT STARTED';
+
 -- Backfill legacy statuses cleanly onto the 4 standardized workflow statuses:
 -- NOT STARTED | IN PROGRESS | ON HOLD | COMPLETED
 UPDATE public."Inspection"
 SET
   status = 'COMPLETED',
   completed_at = COALESCE(completed_at, "finalizedAt", "updatedAt", "createdAt"),
-  completed_by_name = CASE WHEN completed_by_name = '' THEN "finalizedBy" ELSE completed_by_name END,
+  completed_by_name = CASE WHEN completed_by_name = '' THEN COALESCE("finalizedBy", '') ELSE completed_by_name END,
   started_at = COALESCE(started_at, "createdAt"),
-  created_by_id = CASE WHEN created_by_id = '' THEN "userId" ELSE created_by_id END,
-  assigned_inspector_id = CASE WHEN assigned_inspector_id = '' THEN "userId" ELSE assigned_inspector_id END,
-  assigned_inspector_name = CASE WHEN assigned_inspector_name = '' THEN "inspectorName" ELSE assigned_inspector_name END
+  created_by_id = CASE WHEN created_by_id = '' THEN COALESCE("userId", '') ELSE created_by_id END,
+  assigned_inspector_id = CASE WHEN assigned_inspector_id = '' THEN COALESCE("userId", '') ELSE assigned_inspector_id END,
+  assigned_inspector_name = CASE WHEN assigned_inspector_name = '' THEN COALESCE("inspectorName", '') ELSE assigned_inspector_name END
 WHERE UPPER(status) IN ('FINALIZED', 'COMPLETED');
 
 UPDATE public."Inspection"
 SET
   status = 'IN PROGRESS',
   started_at = COALESCE(started_at, "createdAt"),
-  created_by_id = CASE WHEN created_by_id = '' THEN "userId" ELSE created_by_id END,
-  assigned_inspector_id = CASE WHEN assigned_inspector_id = '' THEN "userId" ELSE assigned_inspector_id END,
-  assigned_inspector_name = CASE WHEN assigned_inspector_name = '' THEN "inspectorName" ELSE assigned_inspector_name END
+  created_by_id = CASE WHEN created_by_id = '' THEN COALESCE("userId", '') ELSE created_by_id END,
+  assigned_inspector_id = CASE WHEN assigned_inspector_id = '' THEN COALESCE("userId", '') ELSE assigned_inspector_id END,
+  assigned_inspector_name = CASE WHEN assigned_inspector_name = '' THEN COALESCE("inspectorName", '') ELSE assigned_inspector_name END
 WHERE UPPER(status) IN ('DRAFT', 'READY_FOR_REVIEW', 'REVISED');
 
 CREATE INDEX IF NOT EXISTS inspection_status_idx ON public."Inspection" (status);
 CREATE INDEX IF NOT EXISTS inspection_assigned_idx ON public."Inspection" (assigned_inspector_id);
+CREATE INDEX IF NOT EXISTS inspection_user_idx ON public."Inspection" ("userId");
 CREATE INDEX IF NOT EXISTS inspection_enquiry_idx ON public."Inspection" (enquiry_id);
 CREATE INDEX IF NOT EXISTS inspection_updated_idx ON public."Inspection" ("updatedAt" DESC);
 
@@ -67,6 +71,8 @@ ALTER TABLE public."ContactInquiry"
   ADD COLUMN IF NOT EXISTS assigned_inspector_name TEXT NOT NULL DEFAULT '',
   ADD COLUMN IF NOT EXISTS converted_inspection_id TEXT NOT NULL DEFAULT '',
   ADD COLUMN IF NOT EXISTS converted_inspection_number TEXT NOT NULL DEFAULT '';
+
+CREATE INDEX IF NOT EXISTS contact_inquiry_category_idx ON public."ContactInquiry" (enquiry_category);
 
 -- 4. Lock down direct public/anon PostgREST access via RLS on inspection & inquiry tables.
 -- Server routes authenticate users and access Postgres via Prisma / service-role client.
