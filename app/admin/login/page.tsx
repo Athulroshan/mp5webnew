@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
-import { ShieldCheck, Lock, Mail, ArrowRight, AlertCircle, LayoutDashboard, Inbox } from "lucide-react";
+import { ShieldCheck, Lock, Mail, ArrowRight, AlertCircle, LayoutDashboard, Inbox, Activity, FileCheck2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -22,7 +22,13 @@ export default function AdminLoginPage() {
   useEffect(() => {
     if (typeof window !== "undefined") {
       const param = new URLSearchParams(window.location.search).get("redirect") || "";
-      if (param.startsWith("/admin/enquiries") || param.startsWith("/admin/users")) {
+      if (
+        param.startsWith("/admin/enquiries") ||
+        param.startsWith("/admin/users") ||
+        param.startsWith("/admin/monitoring") ||
+        param.startsWith("/admin/inspection-enquiries") ||
+        param.startsWith("/inspections")
+      ) {
         setDestination(param);
       }
     }
@@ -142,26 +148,50 @@ export default function AdminLoginPage() {
                   <button
                     type="button"
                     onClick={() => setDestination("/admin")}
-                    className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg border text-sm font-semibold transition-all cursor-pointer ${
+                    className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg border text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
                       destination === "/admin"
                         ? "bg-slate-900 text-white border-slate-900 shadow-xs"
                         : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
                     }`}
                   >
-                    <LayoutDashboard className="w-4 h-4" />
+                    <LayoutDashboard className="w-4 h-4 shrink-0" />
                     <span>Dashboard</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => setDestination("/admin/enquiries")}
-                    className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg border text-sm font-semibold transition-all cursor-pointer ${
+                    className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg border text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
                       destination === "/admin/enquiries"
                         ? "bg-[#C8452A] text-white border-[#C8452A] shadow-xs"
                         : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
                     }`}
                   >
-                    <Inbox className="w-4 h-4" />
+                    <Inbox className="w-4 h-4 shrink-0" />
                     <span>Customer Enquiries</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDestination("/admin/inspection-enquiries")}
+                    className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg border text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
+                      destination === "/admin/inspection-enquiries"
+                        ? "bg-slate-900 text-white border-slate-900 shadow-xs"
+                        : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
+                    }`}
+                  >
+                    <FileCheck2 className="w-4 h-4 shrink-0" />
+                    <span>Inspection Enquiry</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDestination("/admin/monitoring")}
+                    className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg border text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
+                      destination === "/admin/monitoring"
+                        ? "bg-emerald-600 text-white border-emerald-600 shadow-xs"
+                        : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
+                    }`}
+                  >
+                    <Activity className="w-4 h-4 shrink-0" />
+                    <span>Monitoring</span>
                   </button>
                 </div>
               </div>

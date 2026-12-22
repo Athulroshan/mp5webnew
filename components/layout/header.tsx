@@ -8,10 +8,10 @@
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { Search, ShoppingCart, Menu, User, ChevronRight, ChevronDown, LogOut, Inbox } from "lucide-react";
+import { Search, ShoppingCart, Menu, User, ChevronRight, ChevronDown, LogOut, Inbox, ClipboardCheck, Activity, FileSpreadsheet } from "lucide-react";
 import { useCart } from "@/lib/cart-context";
 import { useUser, getRoleDisplayLabel } from "@/lib/user-context";
-import { isAdminRole, isSuperAdminRole } from "@/lib/roles";
+import { isAdminRole, isInspectorRole, isSuperAdminRole } from "@/lib/roles";
 import { buttonVariants } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
@@ -38,10 +38,30 @@ const productsNavLinks: NavItem[] = [
   { label: "Contact", href: "/contact" },
 ];
 
-const servicesNavLinks: NavItem[] = [
+const publicServicesNavLinks: NavItem[] = [
   { label: "Services", href: "/services" },
   { label: "Inspection Process", href: "/services/inspection-process" },
+  { label: "Inspection Enquiry", href: "/inspection-enquiry" },
+  { label: "Journal", href: "/journal" },
+  { label: "About", href: "/about" },
+  { label: "Contact", href: "/contact" },
+];
+
+const inspectorServicesNavLinks: NavItem[] = [
+  { label: "Services", href: "/services" },
+  { label: "Inspection Process", href: "/services/inspection-process" },
+  { label: "Inspection Enquiry", href: "/inspection-enquiry" },
   { label: "QA Dashboard", href: "/inspections" },
+  { label: "Journal", href: "/journal" },
+  { label: "About", href: "/about" },
+  { label: "Contact", href: "/contact" },
+];
+
+const adminServicesNavLinks: NavItem[] = [
+  { label: "Services", href: "/services" },
+  { label: "Inspection Enquiry", href: "/admin/inspection-enquiries" },
+  { label: "QA Dashboard", href: "/inspections" },
+  { label: "Inspection Monitoring", href: "/admin/monitoring" },
   { label: "Journal", href: "/journal" },
   { label: "About", href: "/about" },
   { label: "Contact", href: "/contact" },
@@ -64,13 +84,20 @@ export default function Header() {
     router.refresh();
   };
 
-  // Detect whether current page is under Services context
+  // Detect whether current page is under Services / QA Inspection context
   const isServicesSection =
     pathname?.startsWith("/services") ||
     pathname?.startsWith("/inspections") ||
+    pathname?.startsWith("/inspection-enquiry") ||
     pathname?.startsWith("/journal");
 
-  const currentNavLinks = isServicesSection ? servicesNavLinks : productsNavLinks;
+  const resolvedServicesLinks = isAdminRole(user?.role)
+    ? adminServicesNavLinks
+    : isInspectorRole(user?.role)
+    ? inspectorServicesNavLinks
+    : publicServicesNavLinks;
+
+  const currentNavLinks = isServicesSection ? resolvedServicesLinks : productsNavLinks;
 
   useEffect(() => {
     const onScroll = () => setIsScrolled(window.scrollY > 10);

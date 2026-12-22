@@ -25,7 +25,8 @@ export function isAdminRole(role?: string | null): boolean {
 }
 
 export function isInspectorRole(role?: string | null): boolean {
-  return normalizeRole(role) === ROLES.INSPECTOR;
+  const r = normalizeRole(role);
+  return r === ROLES.INSPECTOR || r === "qa";
 }
 
 export function isStaffRole(role?: string | null): boolean {
@@ -54,6 +55,6 @@ export function formatRoleTitle(role?: string | null): string {
   const r = normalizeRole(role);
   if (r === ROLES.SUPERADMIN) return "Super Admin";
   if (r === ROLES.ADMIN) return "Admin";
-  if (r === ROLES.INSPECTOR) return "Inspector";
+  if (r === ROLES.INSPECTOR || r === "qa") return "QA Inspector";
   return "User";
 }

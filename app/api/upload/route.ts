@@ -1,13 +1,14 @@
 import { NextResponse } from 'next/server';
 import path from 'path';
 import { uploadFile, ALLOWED_MIME_TYPES, MAX_FILE_SIZE_BYTES } from '@/lib/storage';
-import { getInspectorIdentity, applyVisitorSessionCookie } from '@/lib/auth';
+import { requireStaff } from '@/lib/auth';
 
 export const dynamic = 'force-dynamic';
 
 export async function POST(req: Request) {
   try {
-    const { newSessionToken } = await getInspectorIdentity(req);
+    const { error } = await requireStaff(req);
+    if (error) return error;
 
     const contentTypeHeader = req.headers.get('content-type') || '';
 
@@ -47,16 +48,13 @@ export async function POST(req: Request) {
       const safeFilename = `photo_${Date.now()}_${Math.random().toString(36).substring(2, 7)}.${ext}`;
       const saved = await uploadFile(safeFilename, buffer, mimeType);
 
-      return applyVisitorSessionCookie(
-        NextResponse.json(
-          {
-            success: true,
-            url: saved.url,
-            filename: safeFilename,
-          },
-          { headers: { 'Cache-Control': 'private, no-store, max-age=0, must-revalidate' } }
-        ),
-        newSessionToken
+      return NextResponse.json(
+        {
+          success: true,
+          url: saved.url,
+          filename: safeFilename,
+        },
+        { headers: { 'Cache-Control': 'private, no-store, max-age=0, must-revalidate' } }
       );
     }
 
@@ -92,16 +90,13 @@ export async function POST(req: Request) {
 
     const saved = await uploadFile(safeFilename, buffer, mimeType);
 
-    return applyVisitorSessionCookie(
-      NextResponse.json(
-        {
-          success: true,
-          url: saved.url,
-          filename: safeFilename,
-        },
-        { headers: { 'Cache-Control': 'private, no-store, max-age=0, must-revalidate' } }
-      ),
-      newSessionToken
+    return NextResponse.json(
+      {
+        success: true,
+        url: saved.url,
+        filename: safeFilename,
+      },
+      { headers: { 'Cache-Control': 'private, no-store, max-age=0, must-revalidate' } }
     );
   } catch (error: any) {
     console.error('Error uploading photo:', error);

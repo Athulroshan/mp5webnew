@@ -20,7 +20,10 @@ import {
   ExternalLink,
   X,
   Inbox,
-  Users
+  Users,
+  Activity,
+  FileCheck2,
+  ClipboardList,
 } from "lucide-react";
 import { isAdminRole, isSuperAdminRole } from "@/lib/roles";
 import AdminNavbar from "@/components/admin/admin-navbar";
@@ -328,30 +331,68 @@ export default function AdminPage() {
             </Link>
           </div>
         )}
-        {/* Quick Access Card for Non-Technical Staff */}
-        <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-center gap-3.5">
-            <div className="w-12 h-12 rounded-xl bg-[#C8452A]/10 border border-[#C8452A]/20 flex items-center justify-center text-[#C8452A] shrink-0">
-              <Inbox className="w-6 h-6" />
+        {/* Quick Access Cards for Admin Operations */}
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-center gap-3.5">
+              <div className="w-12 h-12 rounded-xl bg-[#C8452A]/10 border border-[#C8452A]/20 flex items-center justify-center text-[#C8452A] shrink-0">
+                <Inbox className="w-6 h-6" />
+              </div>
+              <div>
+                <h2 className="text-base font-bold text-slate-900">
+                  Customer Enquiries
+                </h2>
+                <p className="text-sm text-slate-600">
+                  Custom T-shirt requests, customer pictures, status updates &amp; notes.
+                </p>
+              </div>
             </div>
-            <div>
-              <h2 className="text-base font-bold text-slate-900">
-                Customer Enquiries
-              </h2>
-              <p className="text-sm text-slate-600">
-                Review incoming T-shirt requests, check customer pictures, update status, and save staff notes.
-              </p>
+            <Link href="/admin/enquiries" className="shrink-0">
+              <Button
+                size="sm"
+                className="h-10 px-4 bg-[#C8452A] hover:bg-[#B03820] text-white font-bold text-xs cursor-pointer shadow-xs"
+              >
+                <Inbox className="w-4 h-4 mr-1.5" />
+                Open Enquiries
+              </Button>
+            </Link>
+          </div>
+
+          <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-center gap-3.5">
+              <div className="w-12 h-12 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-700 shrink-0">
+                <Activity className="w-6 h-6" />
+              </div>
+              <div>
+                <h2 className="text-base font-bold text-slate-900">
+                  Inspection Operations
+                </h2>
+                <p className="text-sm text-slate-600">
+                  Manage incoming inspection enquiries, QA reports &amp; live monitoring.
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-2 shrink-0">
+              <Link href="/admin/inspection-enquiries">
+                <Button size="sm" variant="outline" className="h-9 px-3 text-xs font-bold cursor-pointer">
+                  <FileCheck2 className="w-3.5 h-3.5 mr-1" />
+                  Enquiries
+                </Button>
+              </Link>
+              <Link href="/inspections">
+                <Button size="sm" variant="outline" className="h-9 px-3 text-xs font-bold cursor-pointer">
+                  <ClipboardList className="w-3.5 h-3.5 mr-1" />
+                  QA Dashboard
+                </Button>
+              </Link>
+              <Link href="/admin/monitoring">
+                <Button size="sm" className="h-9 px-3 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer">
+                  <Activity className="w-3.5 h-3.5 mr-1" />
+                  Monitoring
+                </Button>
+              </Link>
             </div>
           </div>
-          <Link href="/admin/enquiries" className="shrink-0">
-            <Button
-              size="sm"
-              className="h-10 px-5 bg-[#C8452A] hover:bg-[#B03820] text-white font-bold text-sm cursor-pointer shadow-xs"
-            >
-              <Inbox className="w-4 h-4 mr-2" />
-              Open Customer Enquiries
-            </Button>
-          </Link>
         </div>
 
         <Tabs defaultValue="products" className="space-y-6">

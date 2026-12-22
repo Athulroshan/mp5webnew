@@ -4,19 +4,20 @@ import React from 'react';
 import Link from 'next/link';
 import {
   FileSpreadsheet,
-  CheckCircle,
   Plus,
-  ShieldCheck,
-  Smartphone,
-  Download,
   Camera,
-  Layers,
   FileCheck,
-  ArrowRight,
+  Smartphone,
   ClipboardList,
+  Lock,
+  Send,
 } from 'lucide-react';
+import { useUser } from '@/lib/user-context';
+import { isStaffRole } from '@/lib/roles';
 
 export default function InspectionSystemServicesPage() {
+  const { user } = useUser();
+  const isStaff = isStaffRole(user?.role);
   return (
     <div className="min-h-screen bg-[#FBF3E8] text-[#1F1F1F] py-16 px-4 sm:px-6 lg:px-8">
       <div className="max-w-6xl mx-auto space-y-12">
@@ -36,21 +37,43 @@ export default function InspectionSystemServicesPage() {
           </p>
 
           <div className="flex flex-col sm:flex-row items-center justify-center gap-4 pt-4">
-            <Link
-              href="/inspections/new"
-              className="btn-pill-primary w-full sm:w-auto py-3.5 px-8"
-            >
-              <Plus className="w-4 h-4 mr-1" />
-              <span>START NEW INSPECTION</span>
-            </Link>
+            {isStaff ? (
+              <>
+                <Link
+                  href="/inspections/new"
+                  className="btn-pill-primary w-full sm:w-auto py-3.5 px-8"
+                >
+                  <Plus className="w-4 h-4 mr-1" />
+                  <span>START NEW INSPECTION</span>
+                </Link>
 
-            <Link
-              href="/inspections"
-              className="btn-pill-secondary w-full sm:w-auto py-3.5 px-8"
-            >
-              <ClipboardList className="w-4 h-4 text-[#C8452A] mr-1" />
-              <span>VIEW QA DASHBOARD</span>
-            </Link>
+                <Link
+                  href="/inspections"
+                  className="btn-pill-secondary w-full sm:w-auto py-3.5 px-8"
+                >
+                  <ClipboardList className="w-4 h-4 text-[#C8452A] mr-1" />
+                  <span>VIEW QA DASHBOARD</span>
+                </Link>
+              </>
+            ) : (
+              <>
+                <Link
+                  href="/inspection-enquiry"
+                  className="btn-pill-primary w-full sm:w-auto py-3.5 px-8"
+                >
+                  <Send className="w-4 h-4 mr-1.5" />
+                  <span>SUBMIT INSPECTION ENQUIRY</span>
+                </Link>
+
+                <Link
+                  href="/login?redirect=/inspections"
+                  className="btn-pill-secondary w-full sm:w-auto py-3.5 px-8"
+                >
+                  <Lock className="w-4 h-4 text-[#C8452A] mr-1.5" />
+                  <span>STAFF SIGN IN (QA DASHBOARD)</span>
+                </Link>
+              </>
+            )}
           </div>
         </div>
 

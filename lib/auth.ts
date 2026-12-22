@@ -4,7 +4,7 @@
  */
 import jwt from "jsonwebtoken";
 import bcrypt from "bcryptjs";
-import { prisma } from "@/lib/prisma";
+import { prisma, prismaOrFallback } from "@/lib/prisma";
 import { NextRequest, NextResponse } from "next/server";
 import {
   INSPECTOR_SESSION_COOKIE,
@@ -12,7 +12,8 @@ import {
   signVisitorSession,
   verifyVisitorSession,
 } from "@/lib/session-token";
-import { SUPERADMIN_EMAIL, isAdminRole, isSuperAdminRole } from "@/lib/roles";
+import { SUPERADMIN_EMAIL, isAdminRole, isStaffRole, isSuperAdminRole } from "@/lib/roles";
+import { sbFindUserById } from "@/lib/supabase-inspections";
 
 const JWT_SECRET = process.env.JWT_SECRET || "fallback-secret";
 const JWT_EXPIRE = process.env.JWT_EXPIRE || "7d";
@@ -100,18 +101,22 @@ export async function getUserFromRequest(request: NextRequest | Request) {
   }
 
   try {
-    const user = await prisma.user.findUnique({
-      where: { id: payload.id },
-      select: {
-        id: true,
-        name: true,
-        email: true,
-        role: true,
-        isActive: true,
-        tokenVersion: true,
-        mustChangePassword: true,
-      },
-    });
+    const user = await prismaOrFallback(
+      () =>
+        prisma.user.findUnique({
+          where: { id: payload.id },
+          select: {
+            id: true,
+            name: true,
+            email: true,
+            role: true,
+            isActive: true,
+            tokenVersion: true,
+            mustChangePassword: true,
+          },
+        }),
+      () => sbFindUserById(payload.id)
+    );
 
     if (!user || !user.isActive) return null;
 
@@ -222,6 +227,47 @@ export async function requireAuth(request: NextRequest | Request) {
     };
   }
   return { user, error: null };
+}
+
+/** Require an authenticated QA Staff member (Inspector, Admin, or Super Admin) */
+export async function requireStaff(request: NextRequest | Request) {
+  const { user, error } = await requireAuth(request);
+  if (error) return { user: null, error };
+
+  if (user!.mustChangePassword) {
+    return {
+      user: null,
+      error: Response.json(
+        {
+          success: false,
+          code: "PASSWORD_CHANGE_REQUIRED",
+          message: "You must update your temporary password before continuing.",
+        },
+        {
+          status: 403,
+          headers: {
+            "Cache-Control": "private, no-store, max-age=0, must-revalidate",
+          },
+        }
+      ),
+    };
+  }
+
+  if (!isStaffRole(user!.role)) {
+    return {
+      user: null,
+      error: Response.json(
+        { success: false, message: "Inspector or Admin access required" },
+        {
+          status: 403,
+          headers: {
+            "Cache-Control": "private, no-store, max-age=0, must-revalidate",
+          },
+        }
+      ),
+    };
+  }
+  return { user: user!, error: null };
 }
 
 /** Require an Admin or Super Admin user — returns the user or a 403 Response */

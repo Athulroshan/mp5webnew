@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { getInspectorIdentity, applyVisitorSessionCookie } from '@/lib/auth';
-import { isAdminRole } from '@/lib/roles';
+import { requireStaff } from '@/lib/auth';
+import { canAccessInspectionRecord } from '@/lib/inspection-workflow';
 import { sbFindInspectionById } from '@/lib/supabase-inspections';
 import fs from 'fs';
 import path from 'path';
@@ -9,9 +9,10 @@ import path from 'path';
 export const dynamic = 'force-dynamic';
 
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
-  try {
-    const { user, newSessionToken } = await getInspectorIdentity(req);
+  const { user, error } = await requireStaff(req);
+  if (error) return error;
 
+  try {
     const { id } = await params;
     let inspection: any = null;
 
@@ -24,29 +25,23 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     }
 
     if (!inspection) {
-      return applyVisitorSessionCookie(
-        NextResponse.json(
-          { error: 'Inspection record not found' },
-          {
-            status: 404,
-            headers: { 'Cache-Control': 'private, no-store, max-age=0, must-revalidate' },
-          }
-        ),
-        newSessionToken
+      return NextResponse.json(
+        { error: 'Inspection record not found' },
+        {
+          status: 404,
+          headers: { 'Cache-Control': 'private, no-store, max-age=0, must-revalidate' },
+        }
       );
     }
 
-    // Role check: Only owner or admin (read-only) can download report
-    if (inspection.userId !== user.id && !isAdminRole(user.role)) {
-      return applyVisitorSessionCookie(
-        NextResponse.json(
-          { error: 'Forbidden: You do not have permission to download this inspection report' },
-          {
-            status: 403,
-            headers: { 'Cache-Control': 'private, no-store, max-age=0, must-revalidate' },
-          }
-        ),
-        newSessionToken
+    // Role check: Only owner, assigned inspector, or admin/superadmin can download report
+    if (!canAccessInspectionRecord(inspection, user!)) {
+      return NextResponse.json(
+        { error: 'Forbidden: You do not have permission to download this inspection report' },
+        {
+          status: 403,
+          headers: { 'Cache-Control': 'private, no-store, max-age=0, must-revalidate' },
+        }
       );
     }
 

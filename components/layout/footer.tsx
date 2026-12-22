@@ -79,7 +79,8 @@ export default function Footer() {
             <ul className="space-y-2 text-[#4A4540] font-medium">
               <li><Link href="/services" className="hover:text-[#C8452A] transition-colors">Services Overview</Link></li>
               <li><Link href="/services/inspection-process" className="hover:text-[#C8452A] transition-colors">Inspection Process</Link></li>
-              <li><Link href="/inspections" className="hover:text-[#C8452A] transition-colors">QA Inspection System</Link></li>
+              <li><Link href="/inspection-enquiry" className="hover:text-[#C8452A] transition-colors">Inspection Enquiry</Link></li>
+              <li><Link href="/services/inspection-system" className="hover:text-[#C8452A] transition-colors">QA Inspection System</Link></li>
               <li><Link href="/journal" className="hover:text-[#C8452A] transition-colors">Technical Journal</Link></li>
               <li><Link href="/about" className="hover:text-[#C8452A] transition-colors">About MPSS</Link></li>
             </ul>

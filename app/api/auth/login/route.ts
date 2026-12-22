@@ -6,6 +6,7 @@ import { prisma } from "@/lib/prisma";
 import { comparePassword, hashPassword, signToken } from "@/lib/auth";
 import { isStaffRole } from "@/lib/roles";
 import { verifySupabasePasswordLogin } from "@/lib/supabase-auth-admin";
+import { sbFindUserByEmail } from "@/lib/supabase-inspections";
 import { NextRequest } from "next/server";
 
 // Built-in standard admin credentials (never granted SUPERADMIN role)
@@ -55,12 +56,17 @@ export async function POST(request: NextRequest) {
 
     const normalizedEmail = rawIdentifier.toLowerCase();
 
-    // Case-insensitive lookup for existing DB user
-    const user = await prisma.user.findFirst({
-      where: {
-        email: { equals: normalizedEmail, mode: "insensitive" },
-      },
-    });
+    // Case-insensitive lookup for existing DB user (with Supabase REST fallback)
+    let user: any = null;
+    try {
+      user = await prisma.user.findFirst({
+        where: {
+          email: { equals: normalizedEmail, mode: "insensitive" },
+        },
+      });
+    } catch {
+      user = await sbFindUserByEmail(normalizedEmail);
+    }
 
     if (!user) {
       return Response.json(
@@ -114,14 +120,19 @@ export async function POST(request: NextRequest) {
     }
 
     // Update last login and sync verified Supabase credential state if applicable
-    const updated = await prisma.user.update({
-      where: { id: user.id },
-      data: {
-        lastLogin: new Date(),
-        ...(syncedSupabaseUid ? { supabaseUid: syncedSupabaseUid, emailVerified: true } : {}),
-        ...(syncedBcryptPassword ? { password: syncedBcryptPassword } : {}),
-      },
-    });
+    let updated: any = user;
+    try {
+      updated = await prisma.user.update({
+        where: { id: user.id },
+        data: {
+          lastLogin: new Date(),
+          ...(syncedSupabaseUid ? { supabaseUid: syncedSupabaseUid, emailVerified: true } : {}),
+          ...(syncedBcryptPassword ? { password: syncedBcryptPassword } : {}),
+        },
+      });
+    } catch {
+      // Fallback: proceed cleanly if pooled DB write is temporarily unreachable
+    }
 
     const token = signToken(updated.id, updated.tokenVersion);
 

@@ -3,7 +3,8 @@
  * Get the current authenticated user profile
  */
 import { requireAuth } from "@/lib/auth";
-import { prisma } from "@/lib/prisma";
+import { prisma, prismaOrFallback } from "@/lib/prisma";
+import { sbFindUserById } from "@/lib/supabase-inspections";
 import { NextRequest } from "next/server";
 
 export const dynamic = "force-dynamic";
@@ -30,23 +31,27 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    const fullUser = await prisma.user.findUnique({
-      where: { id: user!.id },
-      select: {
-        id: true,
-        name: true,
-        email: true,
-        role: true,
-        phone: true,
-        avatar: true,
-        address: true,
-        isActive: true,
-        emailVerified: true,
-        mustChangePassword: true,
-        lastLogin: true,
-        createdAt: true,
-      },
-    });
+    const fullUser = await prismaOrFallback(
+      () =>
+        prisma.user.findUnique({
+          where: { id: user!.id },
+          select: {
+            id: true,
+            name: true,
+            email: true,
+            role: true,
+            phone: true,
+            avatar: true,
+            address: true,
+            isActive: true,
+            emailVerified: true,
+            mustChangePassword: true,
+            lastLogin: true,
+            createdAt: true,
+          },
+        }),
+      () => sbFindUserById(user!.id)
+    );
 
     return Response.json(
       { success: true, data: { user: fullUser } },

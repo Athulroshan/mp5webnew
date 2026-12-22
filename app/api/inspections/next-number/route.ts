@@ -1,13 +1,14 @@
-import { NextResponse } from 'next/server';
-import { prisma } from '@/lib/prisma';
-import { getInspectorIdentity, applyVisitorSessionCookie } from '@/lib/auth';
+import { NextResponse } from "next/server";
+import { prisma } from "@/lib/prisma";
+import { requireStaff } from "@/lib/auth";
 
-export const dynamic = 'force-dynamic';
+export const dynamic = "force-dynamic";
 
 export async function GET(req: Request) {
-  try {
-    const { newSessionToken } = await getInspectorIdentity(req);
+  const { error } = await requireStaff(req);
+  if (error) return error;
 
+  try {
     let existingNumbers: string[] = [];
 
     try {
@@ -15,18 +16,16 @@ export async function GET(req: Request) {
         select: { inspectionNumber: true },
       });
       existingNumbers = records.map((r: { inspectionNumber: string }) => r.inspectionNumber);
-    } catch (dbErr: any) {
-      console.warn('[NEXT-NUMBER] Prisma fetch error, trying Supabase REST fallback:', dbErr?.message);
-      // Fallback via HTTPS Supabase REST API
-      const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL;
-      const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY;
-      if (supabaseUrl && anonKey) {
+    } catch {
+      const supabaseUrl = (process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL || "").trim().replace(/\/+$/, "");
+      const serviceKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "").trim();
+      if (supabaseUrl && serviceKey) {
         const res = await fetch(`${supabaseUrl}/rest/v1/Inspection?select=inspectionNumber`, {
           headers: {
-            apikey: anonKey,
-            Authorization: `Bearer ${anonKey}`,
+            apikey: serviceKey,
+            Authorization: `Bearer ${serviceKey}`,
           },
-          cache: 'no-store',
+          cache: "no-store",
         });
         if (res.ok) {
           const rows = await res.json();
@@ -46,33 +45,26 @@ export async function GET(req: Request) {
       }
     }
 
-    // Default to existing count if no numeric suffix matched
     if (maxNum === 0 && existingNumbers.length > 0) {
       maxNum = existingNumbers.length;
     }
 
     const nextNum = maxNum + 1;
-    const candidate = `FI_MPSS_${nextNum.toString().padStart(4, '0')}`;
+    const candidate = `FI_MPSS_${nextNum.toString().padStart(4, "0")}`;
 
-    return applyVisitorSessionCookie(
-      NextResponse.json(
-        {
-          success: true,
-          nextNumber: candidate,
-          count: existingNumbers.length,
-        },
-        { headers: { 'Cache-Control': 'private, no-store, max-age=0, must-revalidate' } }
-      ),
-      newSessionToken
-    );
-  } catch (error: any) {
-    console.error('[NEXT-NUMBER ERROR]', error);
     return NextResponse.json(
       {
         success: true,
-        nextNumber: 'FI_MPSS_0001',
+        nextNumber: candidate,
+        count: existingNumbers.length,
       },
-      { headers: { 'Cache-Control': 'private, no-store, max-age=0, must-revalidate' } }
+      { headers: { "Cache-Control": "private, no-store, max-age=0, must-revalidate" } }
+    );
+  } catch (err) {
+    console.error("[NEXT-NUMBER ERROR]", err);
+    return NextResponse.json(
+      { success: true, nextNumber: "FI_MPSS_0001" },
+      { headers: { "Cache-Control": "private, no-store, max-age=0, must-revalidate" } }
     );
   }
 }

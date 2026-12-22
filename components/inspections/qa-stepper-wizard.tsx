@@ -35,8 +35,11 @@ import {
   Truck,
   Box,
   Percent,
+  PauseCircle,
+  Play,
 } from 'lucide-react';
 import { useUser } from '@/lib/user-context';
+import { normalizeInspectionStatus, type InspectionWorkflowStatus } from '@/lib/inspection-workflow';
 import {
   Dialog,
   DialogContent,
@@ -302,14 +305,20 @@ export function QAStepperWizard({ initialData }: QAStepperProps) {
   const [promptReportNumberInput, setPromptReportNumberInput] = useState<string>('');
   const [promptReportError, setPromptReportError] = useState<string>('');
 
-  // Role permissions & Clear all dialog state
+  // Role permissions, workflow status & Clear all dialog state
   const { user } = useUser();
-  const [canWrite, setCanWrite] = useState<boolean>(true);
+  const [workflowStatus, setWorkflowStatus] = useState<InspectionWorkflowStatus>(() =>
+    initialData?.status ? normalizeInspectionStatus(initialData.status) : 'NOT STARTED'
+  );
+  const [statusBusy, setStatusBusy] = useState(false);
+  const [holdModalOpen, setHoldModalOpen] = useState(false);
+  const [holdReasonInput, setHoldReasonInput] = useState(initialData?.holdReason || '');
+  const [canWrite, setCanWrite] = useState<boolean>(false);
   const [clearDialogOpen, setClearDialogOpen] = useState<boolean>(false);
   const isClearedRef = useRef<boolean>(false);
 
   useEffect(() => {
-    if (initialData?.isReadOnly) {
+    if (initialData?.isReadOnly || workflowStatus !== 'IN PROGRESS') {
       setCanWrite(false);
       return;
     }
@@ -319,6 +328,7 @@ export function QAStepperWizard({ initialData }: QAStepperProps) {
       if (u) {
         const role = (u.role || '').toLowerCase();
         const hasPermission =
+          role === 'superadmin' ||
           role === 'admin' ||
           role === 'inspector' ||
           role === 'garment quality auditor' ||
@@ -332,7 +342,7 @@ export function QAStepperWizard({ initialData }: QAStepperProps) {
     } catch {
       setCanWrite(true);
     }
-  }, [user, initialData?.isReadOnly]);
+  }, [user, initialData?.isReadOnly, workflowStatus]);
 
   // ---------------------------------------------------------------------------
   // TAB 1: AUDIT STATE (Matching Audit sheet top-to-bottom)
@@ -1017,10 +1027,9 @@ export function QAStepperWizard({ initialData }: QAStepperProps) {
     measurePhotos.length > 0
   );
 
-  // Debounced Autosave (3.5 seconds after editing)
+  // Debounced Autosave (3.5 seconds after editing, strictly only while IN PROGRESS)
   useEffect(() => {
-    if (isClearedRef.current) return;
-    // Don't auto-save if starting fresh and user has not typed/written anything yet
+    if (isClearedRef.current || workflowStatus !== 'IN PROGRESS') return;
     if (!inspectionIdRef.current && !hasUserWrittenContent) return;
 
     const timer = setTimeout(() => {
@@ -1028,6 +1037,7 @@ export function QAStepperWizard({ initialData }: QAStepperProps) {
     }, 3500);
     return () => clearTimeout(timer);
   }, [
+    workflowStatus,
     poNumber, poQuantity, inspectedQty, factoryName, inspectionTeam, season, customer,
     styleNumber, productDescription, inspectionDate, inspectorName, effectiveResult,
     comments, itemsToCheck, shipBy, totalCartons, inspectionLevel, defects,
@@ -1037,8 +1047,73 @@ export function QAStepperWizard({ initialData }: QAStepperProps) {
   ]);
 
   const handleManualSave = () => {
+    if (workflowStatus !== 'IN PROGRESS') return;
     isClearedRef.current = false;
     saveDraft();
+  };
+
+  const handleWorkflowTransition = async (
+    action: 'start' | 'hold' | 'resume',
+    reason = ''
+  ) => {
+    setStatusBusy(true);
+    setValidationError('');
+    try {
+      let targetId = inspectionIdRef.current || inspectionId;
+      if (!targetId && action === 'start') {
+        const createdRes = await fetch('/api/inspections', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+          credentials: 'include',
+          cache: 'no-store',
+          body: JSON.stringify({
+            action: 'create',
+            inspectionNumber: inspectionNumber.trim() || undefined,
+            poNumber,
+            factoryName,
+            buyerBrand: customer,
+            productDescription,
+          }),
+        });
+        const createdJson = await createdRes.json();
+        if (!createdRes.ok || !createdJson?.inspection?.id) {
+          throw new Error(createdJson.error || 'Could not initialize inspection record');
+        }
+        targetId = createdJson.inspection.id;
+        inspectionIdRef.current = targetId;
+        setInspectionId(targetId);
+        setInspectionNumber(createdJson.inspection.inspectionNumber);
+        if (typeof window !== 'undefined' && window.location.pathname === '/inspections/new') {
+          window.history.replaceState(null, '', `/inspections/${targetId}`);
+        }
+      }
+
+      if (!targetId) {
+        throw new Error('Inspection ID is not initialized yet.');
+      }
+
+      if (action === 'hold' && workflowStatus === 'IN PROGRESS' && hasUserWrittenContent) {
+        await saveDraft();
+      }
+
+      const res = await fetch(`/api/inspections/${targetId}/status`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+        credentials: 'include',
+        cache: 'no-store',
+        body: JSON.stringify({ action, reason }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        throw new Error(json.error || 'Failed to update inspection status');
+      }
+      setWorkflowStatus(normalizeInspectionStatus(json.inspection?.status));
+      setHoldModalOpen(false);
+    } catch (err: any) {
+      setValidationError(err?.message || 'Status update failed');
+    } finally {
+      setStatusBusy(false);
+    }
   };
 
   const handleClearAll = () => {
@@ -1436,9 +1511,22 @@ export function QAStepperWizard({ initialData }: QAStepperProps) {
               <ArrowLeft className="w-5 h-5" />
             </button>
             <div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
                 <span className="text-xs font-black tracking-wide text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/80 px-2.5 py-0.5 rounded-md border border-blue-200 dark:border-blue-900">
                   {inspectionNumber || 'Pending ID'}
+                </span>
+                <span
+                  className={`text-[10px] font-extrabold px-2.5 py-0.5 rounded-full uppercase tracking-wider border ${
+                    workflowStatus === 'COMPLETED'
+                      ? 'bg-emerald-100 text-emerald-900 border-emerald-300'
+                      : workflowStatus === 'ON HOLD'
+                      ? 'bg-amber-100 text-amber-900 border-amber-300'
+                      : workflowStatus === 'IN PROGRESS'
+                      ? 'bg-sky-100 text-sky-900 border-sky-300'
+                      : 'bg-slate-100 text-slate-800 border-slate-300'
+                  }`}
+                >
+                  {workflowStatus}
                 </span>
                 <span className="text-xs font-extrabold text-slate-400">
                   {poNumber ? `PO #${poNumber}` : 'New QA Inspection'}
@@ -1486,35 +1574,144 @@ export function QAStepperWizard({ initialData }: QAStepperProps) {
               Cancel
             </button>
 
-            <button
-              type="button"
-              onClick={handleManualSave}
-              disabled={saving}
-              className="px-3 py-1.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200 rounded-xl transition cursor-pointer"
-            >
-              Save
-            </button>
+            {workflowStatus === 'IN PROGRESS' && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setHoldModalOpen(true)}
+                  disabled={statusBusy}
+                  className="flex items-center gap-1.5 px-3 py-1.5 bg-amber-100 hover:bg-amber-200 text-amber-950 text-xs font-bold rounded-xl transition cursor-pointer"
+                >
+                  <PauseCircle className="w-3.5 h-3.5" />
+                  <span>Put On Hold</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleManualSave}
+                  disabled={saving}
+                  className="px-3 py-1.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200 rounded-xl transition cursor-pointer"
+                >
+                  Save
+                </button>
+              </>
+            )}
 
-            <button
-              type="button"
-              onClick={handleGenerateReport}
-              disabled={generating}
-              className="flex items-center gap-1.5 px-4 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-xl shadow-md shadow-blue-500/20 transition active:scale-95 cursor-pointer"
-            >
-              {generating ? (
-                <>
-                  <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                  <span>Generating…</span>
-                </>
-              ) : (
-                <>
-                  <Eye className="w-3.5 h-3.5" />
-                  <span>Preview & Finalize</span>
-                </>
-              )}
-            </button>
+            {workflowStatus === 'NOT STARTED' && (
+              <button
+                type="button"
+                onClick={() => handleWorkflowTransition('start')}
+                disabled={statusBusy}
+                className="flex items-center gap-1.5 px-4 py-1.5 bg-[#C8452A] hover:bg-[#B03820] text-white text-xs font-bold rounded-xl shadow-xs transition cursor-pointer"
+              >
+                <Play className="w-3.5 h-3.5" />
+                <span>{statusBusy ? 'Starting…' : 'Start Inspection'}</span>
+              </button>
+            )}
+
+            {workflowStatus === 'ON HOLD' && (
+              <button
+                type="button"
+                onClick={() => handleWorkflowTransition('resume')}
+                disabled={statusBusy}
+                className="flex items-center gap-1.5 px-4 py-1.5 bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold rounded-xl shadow-xs transition cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>{statusBusy ? 'Resuming…' : 'Resume Inspection'}</span>
+              </button>
+            )}
+
+            {workflowStatus === 'IN PROGRESS' && (
+              <button
+                type="button"
+                onClick={handleGenerateReport}
+                disabled={generating}
+                className="flex items-center gap-1.5 px-4 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-xl shadow-md shadow-blue-500/20 transition active:scale-95 cursor-pointer"
+              >
+                {generating ? (
+                  <>
+                    <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                    <span>Generating…</span>
+                  </>
+                ) : (
+                  <>
+                    <Eye className="w-3.5 h-3.5" />
+                    <span>Preview &amp; Complete</span>
+                  </>
+                )}
+              </button>
+            )}
           </div>
         </div>
+
+        {/* Workflow Lifecycle Banner */}
+        {workflowStatus === 'NOT STARTED' && (
+          <div className="p-5 bg-[#FFFDF9] border-2 border-[#C8452A]/40 rounded-2xl shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="space-y-1">
+              <p className="text-xs font-extrabold uppercase tracking-wider text-[#C8452A]">
+                Inspection Ready • Status: NOT STARTED
+              </p>
+              <p className="text-sm font-bold text-[#1F1F1F]">
+                Click &ldquo;Start Inspection&rdquo; when you are ready to begin recording QA findings.
+              </p>
+              <p className="text-xs text-[#5C5650]">
+                Opening or creating this record keeps it under Not Started until explicitly started.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => handleWorkflowTransition('start')}
+              disabled={statusBusy}
+              className="shrink-0 px-6 py-3 rounded-full bg-[#C8452A] hover:bg-[#B03820] text-white text-xs sm:text-sm font-bold inline-flex items-center gap-2 cursor-pointer shadow-xs"
+            >
+              <Play className="w-4 h-4" />
+              <span>{statusBusy ? 'Starting…' : 'Start Inspection'}</span>
+            </button>
+          </div>
+        )}
+
+        {workflowStatus === 'ON HOLD' && (
+          <div className="p-5 bg-amber-50 border border-amber-300 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="space-y-1">
+              <p className="text-xs font-extrabold uppercase tracking-wider text-amber-900">
+                Inspection Paused • Status: ON HOLD
+              </p>
+              <p className="text-sm font-semibold text-amber-950">
+                {holdReasonInput
+                  ? `Hold note: ${holdReasonInput}`
+                  : 'Editing is paused while this inspection is on hold.'}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => handleWorkflowTransition('resume')}
+              disabled={statusBusy}
+              className="shrink-0 px-6 py-2.5 rounded-full bg-sky-600 hover:bg-sky-700 text-white text-xs sm:text-sm font-bold inline-flex items-center gap-2 cursor-pointer"
+            >
+              <RotateCcw className="w-4 h-4" />
+              <span>{statusBusy ? 'Resuming…' : 'Resume Inspection'}</span>
+            </button>
+          </div>
+        )}
+
+        {workflowStatus === 'COMPLETED' && (
+          <div className="p-5 bg-emerald-50 border border-emerald-300 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="space-y-1">
+              <p className="text-xs font-extrabold uppercase tracking-wider text-emerald-900">
+                Submitted Report Locked • Status: COMPLETED
+              </p>
+              <p className="text-sm font-semibold text-emerald-950">
+                This report has been completed and locked against accidental edits. Only an Administrator can reopen it with an audit reason.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => router.push(`/inspections/${inspectionId}/preview`)}
+              className="shrink-0 px-5 py-2.5 rounded-full bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold cursor-pointer"
+            >
+              View Final Report
+            </button>
+          </div>
+        )}
 
         {validationError && (
           <div className="p-3 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 rounded-xl text-xs text-red-600 dark:text-red-400 flex items-center gap-2">
@@ -3422,8 +3619,8 @@ export function QAStepperWizard({ initialData }: QAStepperProps) {
             <button
               type="button"
               onClick={handleManualSave}
-              disabled={saving}
-              className="px-3 py-2 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 rounded-xl text-xs font-bold transition cursor-pointer"
+              disabled={saving || workflowStatus !== 'IN PROGRESS'}
+              className="px-3 py-2 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 rounded-xl text-xs font-bold transition cursor-pointer disabled:opacity-50"
             >
               Save
             </button>
@@ -3432,7 +3629,7 @@ export function QAStepperWizard({ initialData }: QAStepperProps) {
               <button
                 type="button"
                 onClick={() => {
-                  if (hasUserWrittenContent) saveDraft();
+                  if (workflowStatus === 'IN PROGRESS' && hasUserWrittenContent) saveDraft();
                   setActiveTab((p) => Math.min(5, p + 1));
                 }}
                 className="flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition shadow-md shadow-blue-500/20 cursor-pointer"
@@ -3440,7 +3637,7 @@ export function QAStepperWizard({ initialData }: QAStepperProps) {
                 <span>Next</span>
                 <ChevronRight className="w-4 h-4" />
               </button>
-            ) : (
+            ) : workflowStatus === 'IN PROGRESS' ? (
               <button
                 type="button"
                 onClick={handleGenerateReport}
@@ -3455,11 +3652,11 @@ export function QAStepperWizard({ initialData }: QAStepperProps) {
                 ) : (
                   <>
                     <CheckCircle className="w-4 h-4" />
-                    <span>Preview & Finalize</span>
+                    <span>Preview &amp; Complete</span>
                   </>
                 )}
               </button>
-            )}
+            ) : null}
           </div>
         </div>
 
@@ -3551,10 +3748,51 @@ export function QAStepperWizard({ initialData }: QAStepperProps) {
                   type="submit"
                   className="px-5 py-2 text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white rounded-xl shadow-xs cursor-pointer"
                 >
-                  Start Inspection
+                  Save Report Number
                 </Button>
               </DialogFooter>
             </form>
+          </DialogContent>
+        </Dialog>
+
+        {/* ── HOLD REASON MODAL ────────────────────────────────────────────────── */}
+        <Dialog open={holdModalOpen} onOpenChange={setHoldModalOpen}>
+          <DialogContent className="sm:max-w-md bg-white dark:bg-slate-900 p-6 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800">
+            <DialogHeader>
+              <DialogTitle className="text-lg font-bold text-slate-900 dark:text-slate-100">
+                Put Inspection On Hold
+              </DialogTitle>
+              <DialogDescription className="text-xs text-slate-600 dark:text-slate-400">
+                Add an optional hold reason before switching status to ON HOLD.
+              </DialogDescription>
+            </DialogHeader>
+            <div className="mt-3 space-y-3">
+              <textarea
+                rows={3}
+                value={holdReasonInput}
+                onChange={(e) => setHoldReasonInput(e.target.value)}
+                placeholder="Optional note or hold reason..."
+                className="w-full text-xs p-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+              />
+            </div>
+            <DialogFooter className="mt-4 flex justify-end gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setHoldModalOpen(false)}
+                className="text-xs font-bold rounded-xl cursor-pointer"
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                disabled={statusBusy}
+                onClick={() => handleWorkflowTransition('hold', holdReasonInput)}
+                className="bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold rounded-xl cursor-pointer"
+              >
+                {statusBusy ? 'Updating…' : 'Confirm On Hold'}
+              </Button>
+            </DialogFooter>
           </DialogContent>
         </Dialog>
       </div>

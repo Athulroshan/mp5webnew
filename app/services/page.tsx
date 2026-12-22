@@ -79,7 +79,7 @@ const services = [
     icon: FileCheck,
     accentBg: "bg-[#FDF6E9]",
     accentColor: "text-[#C68B2C]",
-    href: "/inspections",
+    href: "/services/inspection-system",
     features: [
       "Mobile-first step-by-step UI for on-site factory auditors",
       "Direct population of 19 company Master Excel worksheets",

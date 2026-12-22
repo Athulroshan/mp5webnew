@@ -1,52 +1,37 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
-import {
-  INSPECTOR_SESSION_COOKIE,
-  createVisitorId,
-  signVisitorSession,
-  verifyVisitorSession,
-} from "@/lib/session-token";
 
 /**
- * Automatically issues a per-browser/per-device signed HttpOnly session cookie
- * for inspection routes so users never see a login prompt while keeping every
- * user's drafts, photos, and reports strictly isolated.
+ * Protects /inspections pages at the edge so signed-out visitors are
+ * immediately redirected to /login before accessing QA Inspection pages.
+ * Full DB + role validation happens inside every Server Component and API route.
  */
 export function proxy(request: NextRequest) {
-  const existingCookie = request.cookies.get(INSPECTOR_SESSION_COOKIE)?.value;
-  const existingVisitorId = existingCookie ? verifyVisitorSession(existingCookie) : null;
+  const { pathname, search } = request.nextUrl;
+  const authToken = request.cookies.get("auth_token")?.value;
+  const authHeader = request.headers.get("authorization");
+  const hasBearer = Boolean(authHeader && authHeader.startsWith("Bearer "));
 
-  if (existingVisitorId) {
+  if (pathname.startsWith("/api/")) {
+    if (!authToken && !hasBearer) {
+      return NextResponse.json(
+        { success: false, message: "Authentication required" },
+        {
+          status: 401,
+          headers: { "Cache-Control": "private, no-store, max-age=0, must-revalidate" },
+        }
+      );
+    }
     return NextResponse.next();
   }
 
-  const newVisitorId = createVisitorId();
-  const signedToken = signVisitorSession(newVisitorId);
+  if (!authToken) {
+    const loginUrl = new URL("/login", request.url);
+    loginUrl.searchParams.set("redirect", `${pathname}${search || ""}`);
+    return NextResponse.redirect(loginUrl);
+  }
 
-  // Inject the new cookie into the forwarded request headers so Server Components
-  // and Route Handlers read the exact same visitor identity on the first request.
-  const requestHeaders = new Headers(request.headers);
-  const rawCookies = request.headers.get("cookie") || "";
-  const filteredCookies = rawCookies
-    .split(";")
-    .map((c) => c.trim())
-    .filter((c) => c && !c.startsWith(`${INSPECTOR_SESSION_COOKIE}=`));
-  filteredCookies.push(`${INSPECTOR_SESSION_COOKIE}=${signedToken}`);
-  requestHeaders.set("cookie", filteredCookies.join("; "));
-
-  const response = NextResponse.next({
-    request: { headers: requestHeaders },
-  });
-
-  response.cookies.set(INSPECTOR_SESSION_COOKIE, signedToken, {
-    httpOnly: true,
-    sameSite: "lax",
-    path: "/",
-    maxAge: 60 * 60 * 24 * 365,
-    secure: process.env.NODE_ENV === "production",
-  });
-
-  return response;
+  return NextResponse.next();
 }
 
 export const config = {
