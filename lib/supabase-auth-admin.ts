@@ -1,10 +1,39 @@
 import crypto from "crypto";
 
 function getSupabaseConfig() {
-  const url = (process.env.NEXT_PUBLIC_SUPABASE_URL || "").trim().replace(/\/+$/, "");
-  const serviceKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || "").trim();
-  const anonKey = (process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "").trim();
+  const url = (
+    process.env.NEXT_PUBLIC_SUPABASE_URL ||
+    process.env.SUPABASE_URL ||
+    ""
+  )
+    .trim()
+    .replace(/\/+$/, "");
+  const serviceKey = (
+    process.env.SUPABASE_SERVICE_ROLE_KEY ||
+    process.env.SUPABASE_SERVICE_KEY ||
+    process.env.SUPABASE_SECRET_KEY ||
+    ""
+  ).trim();
+  const anonKey = (
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
+    process.env.SUPABASE_ANON_KEY ||
+    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY ||
+    ""
+  ).trim();
   return { url, serviceKey, anonKey };
+}
+
+function assertSupabaseAdminConfig() {
+  const cfg = getSupabaseConfig();
+  const missing: string[] = [];
+  if (!cfg.url) missing.push("NEXT_PUBLIC_SUPABASE_URL (or SUPABASE_URL)");
+  if (!cfg.serviceKey) missing.push("SUPABASE_SERVICE_ROLE_KEY");
+  if (missing.length > 0) {
+    throw new Error(
+      `Supabase server authentication environment variables are not configured (missing: ${missing.join(", ")}).`
+    );
+  }
+  return cfg;
 }
 
 export function resolveRequestOrigin(
@@ -60,14 +89,15 @@ export async function verifySupabasePasswordLogin(
   email: string,
   password: string
 ): Promise<{ uid: string; email: string } | null> {
-  const { url, anonKey } = getSupabaseConfig();
-  if (!url || !anonKey) return null;
+  const { url, anonKey, serviceKey } = getSupabaseConfig();
+  const apiKey = anonKey || serviceKey;
+  if (!url || !apiKey) return null;
 
   try {
     const res = await fetch(`${url}/auth/v1/token?grant_type=password`, {
       method: "POST",
       headers: {
-        apikey: anonKey,
+        apikey: apiKey,
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
@@ -104,10 +134,7 @@ export async function createOrInviteSupabaseStaffUser(opts: {
   requestUrl?: string;
   originHeader?: string | null;
 }): Promise<ProvisionStaffAuthResult> {
-  const { url, serviceKey } = getSupabaseConfig();
-  if (!url || !serviceKey) {
-    throw new Error("Supabase server authentication environment variables are not configured.");
-  }
+  const { url, serviceKey } = assertSupabaseAdminConfig();
 
   const normalizedEmail = opts.email.trim().toLowerCase();
   const redirectTo = `${resolveRequestOrigin(opts.requestUrl, opts.originHeader)}/reset-password`;
@@ -227,10 +254,7 @@ export async function setSupabaseUserPassword(opts: {
   password: string;
   banInactive?: boolean;
 }): Promise<string> {
-  const { url, serviceKey } = getSupabaseConfig();
-  if (!url || !serviceKey) {
-    throw new Error("Supabase server authentication environment variables are not configured.");
-  }
+  const { url, serviceKey } = assertSupabaseAdminConfig();
 
   const normalizedEmail = opts.email.trim().toLowerCase();
   let uid = opts.supabaseUid || null;
@@ -335,10 +359,8 @@ export async function triggerSupabasePasswordRecovery(opts: {
   actionLink?: string;
   deliveryError?: string;
 }> {
-  const { url, serviceKey, anonKey } = getSupabaseConfig();
-  if (!url || !serviceKey || !anonKey) {
-    throw new Error("Supabase Auth is not configured for password recovery.");
-  }
+  const { url, serviceKey, anonKey } = assertSupabaseAdminConfig();
+  const recoveryApiKey = anonKey || serviceKey;
 
   const normalizedEmail = opts.email.trim().toLowerCase();
   const redirectTo = `${resolveRequestOrigin(opts.requestUrl, opts.originHeader)}/reset-password`;
@@ -363,7 +385,7 @@ export async function triggerSupabasePasswordRecovery(opts: {
   const recoverRes = await fetch(`${url}/auth/v1/recover`, {
     method: "POST",
     headers: {
-      apikey: anonKey,
+      apikey: recoveryApiKey,
       "Content-Type": "application/json",
     },
     body: JSON.stringify({
@@ -414,9 +436,10 @@ export async function updateSupabasePasswordWithRecoveryToken(opts: {
   type?: string;
   newPassword: string;
 }): Promise<{ uid: string; email: string }> {
-  const { url, anonKey } = getSupabaseConfig();
-  if (!url || !anonKey) {
-    throw new Error("Supabase Auth is not configured.");
+  const { url, anonKey, serviceKey } = getSupabaseConfig();
+  const apiKey = anonKey || serviceKey;
+  if (!url || !apiKey) {
+    throw new Error("Supabase Auth is not configured (missing Supabase URL or key).");
   }
 
   let bearerToken = opts.accessToken?.trim() || "";
@@ -425,7 +448,7 @@ export async function updateSupabasePasswordWithRecoveryToken(opts: {
     const verifyRes = await fetch(`${url}/auth/v1/verify`, {
       method: "POST",
       headers: {
-        apikey: anonKey,
+        apikey: apiKey,
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
@@ -453,7 +476,7 @@ export async function updateSupabasePasswordWithRecoveryToken(opts: {
   const res = await fetch(`${url}/auth/v1/user`, {
     method: "PUT",
     headers: {
-      apikey: anonKey,
+      apikey: apiKey,
       Authorization: `Bearer ${bearerToken}`,
       "Content-Type": "application/json",
     },
